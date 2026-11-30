@@ -78,7 +78,7 @@ class PulserLocalQuantumWorker(QuantumWorker):
         sim = QutipBackendV2(seq, config=config)
         sim_res = sim.run()
 
-        return dict(sim_res.final_bitstrings)
+        return sim_res
 
     def sample(
         self,

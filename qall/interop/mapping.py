@@ -77,6 +77,7 @@ _QUANTUM_RESULT_TYPE_MAPPING = {
     "qio.QuantumProgramResult": _RESULT_TYPE_QIO,
     "pulser": _RESULT_TYPE_PULSER,
     "pulser.Result": _RESULT_TYPE_PULSER,
+    "pulser.backend.results.Results": _RESULT_TYPE_PULSER,
     "perceval": _RESULT_TYPE_PERCEVAL,
     "perceval.Result": _RESULT_TYPE_PERCEVAL,
 }
