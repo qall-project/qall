@@ -32,7 +32,7 @@ from qall.provider.qc.scaleway.utils import (
 
 @quantum_worker(
     requirements=["perceval-quandela"],
-    input_format="perceval",
+    input_format="perceval.Experiment",
     provider="scaleway",
 )
 class PercevalScalewayQuantumWorker(QuantumWorker):

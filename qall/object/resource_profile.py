@@ -31,4 +31,4 @@ class ResourceProfile:
     provider: str
     match_strategy: str
     allowed: AllowedResourceCollection
-    default: bool
+    default: bool = field(default=False)
