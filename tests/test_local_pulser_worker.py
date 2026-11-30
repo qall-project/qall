@@ -20,8 +20,6 @@ pytestmark = pytest.mark.daemon_integration
 
 
 def test_pulser_local_worker_end_to_end(tmp_path: Path, local_daemon_session):
-    pytest.skip()
-
     counts = run_workflow_file(
         tmp_path,
         "pulser_analog_wf.py",
@@ -38,7 +36,8 @@ def test_pulser_local_worker_end_to_end(tmp_path: Path, local_daemon_session):
             seq.declare_channel("rydberg", "rydberg_global")
             seq.add(pulser.Pulse.ConstantPulse(1000, np.pi, 0.0, 0.0), "rydberg")
             result = qall.sample(seq, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            dict_result_bitstring = dict(result.final_bitstrings)
+            return {str(k): int(v) for k, v in dict_result_bitstring.items()}
         """,
     )
 

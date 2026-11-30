@@ -53,6 +53,7 @@ _QUANTUM_CIRCUIT_TYPE_MAPPING = {
     "qio.QuantumProgram": _CIRCUIT_TYPE_QIO_PROGRAM,
     "pulser": _CIRCUIT_TYPE_PULSER_SEQUENCE,
     "pulser.Sequence": _CIRCUIT_TYPE_PULSER_SEQUENCE,
+    "pulser.sequence.sequence.Sequence": _CIRCUIT_TYPE_PULSER_SEQUENCE,
     "perceval": _CIRCUIT_TYPE_PERCEVAL_EXPERIMENT,
     "perceval.Experiment": _CIRCUIT_TYPE_PERCEVAL_EXPERIMENT,
     "perceval.Circuit": _CIRCUIT_TYPE_PERCEVAL_CIRCUIT,
@@ -76,6 +77,7 @@ _QUANTUM_RESULT_TYPE_MAPPING = {
     "qio.QuantumProgramResult": _RESULT_TYPE_QIO,
     "pulser": _RESULT_TYPE_PULSER,
     "pulser.Result": _RESULT_TYPE_PULSER,
+    "pulser.backend.results.Results": _RESULT_TYPE_PULSER,
     "perceval": _RESULT_TYPE_PERCEVAL,
     "perceval.Result": _RESULT_TYPE_PERCEVAL,
 }
