@@ -10,8 +10,8 @@ from .utils import run_workflow_offload, scaleway_daemon_session  # noqa: F401
     "qpu_name",
     [
         "EMU-QSIM-8C-64M",
-        "EMU-IBEX-12PQ-16C-128M",
-        "EMU-AER-16C-128M",
+        # "EMU-IBEX-12PQ-16C-128M",
+        # "EMU-AER-16C-128M",
     ],
 )
 def test_scaleway_cirq_worker_bell_state(

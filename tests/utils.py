@@ -224,4 +224,4 @@ def run_workflow_offload(
     )
     assert run_obj.status == WorkflowRunStatus.DONE
     assert artifacts, "Expected at least one output artifact."
-    return artifacts[0].deserialize()
+    return deserialize_local_artifact(artifacts[-1].hash)
