@@ -187,14 +187,7 @@ def resolve_task_quantum(
             f"among authorized profile resources: {allowed_names}"
         )
 
-    if profile.match_strategy == "performance":
-        candidates.sort(
-            key=lambda pair: (-pair[0].qpu.available_qubits, pair[1].conversion_cost)
-        )
-    else:
-        candidates.sort(
-            key=lambda pair: (pair[0].price.price_per_shot, pair[1].conversion_cost)
-        )
+    candidates = sort_quantum_resources(candidates, profile.match_strategy)
 
     best_resource, best_worker = candidates[0]
     return best_resource, best_worker.worker_hash
@@ -276,10 +269,12 @@ def resolve_task_classical(
                 f"among authorized profile resources: {allowed_names}"
             )
 
-    resource_type = "gpu" if needs_gpu else "cpu"
-    return _apply_matching_strategy(
-        candidates, profile.match_strategy, resource_type=resource_type
-    )[0]
+    if needs_gpu:
+        candidates = sort_gpu_resources(candidates, profile.match_strategy)
+    else:
+        candidates = sort_cpu_resources(candidates, profile.match_strategy)
+
+    return candidates[0]
 
 
 def _compare_str_or_enum(val1: Any, val2: Any) -> bool:
@@ -331,12 +326,16 @@ def _select_best_worker(
 
 
 def sort_quantum_resources(candidates: List[Resource], strategy: str):
-    if strategy == "cheapest":
-        return candidates.sort(
-            key=lambda r: r.price.price_per_circuit + 1000 * r.price.price_per_shot
+    if strategy == "performance":
+        candidates.sort(
+            key=lambda pair: (-pair[0].qpu.available_qubits, pair[1].conversion_cost)
         )
     else:
-        candidates.sort(key=lambda r: r.qpu.available_qubits, reverse=True)
+        candidates.sort(
+            key=lambda pair: (pair[0].price.price_per_shot, pair[1].conversion_cost)
+        )
+
+    return candidates
 
 
 def sort_gpu_resources(candidates: List[Resource], strategy: str):
@@ -347,6 +346,8 @@ def sort_gpu_resources(candidates: List[Resource], strategy: str):
             key=lambda r: r.gpu.gpu_count * r.gpu.vram_per_gpu_gb, reverse=True
         )
 
+    return candidates
+
 
 def sort_cpu_resources(candidates: List[Resource], strategy: str):
     if strategy == "cheapest":
@@ -354,25 +355,4 @@ def sort_cpu_resources(candidates: List[Resource], strategy: str):
     else:
         candidates.sort(key=lambda r: r.cpu.available_cores, reverse=True)
 
-
-# def _apply_matching_strategy(
-#     candidates: List[Resource], strategy: str, resource_type: str
-# ) -> List[Resource]:
-#     if strategy == "cheapest":
-#         if resource_type == "qpu":
-#             candidates.sort(
-#                 key=lambda r: r.price.price_per_circuit + 1000 * r.price.price_per_shot
-#             )
-#         else:
-#             candidates.sort(key=lambda r: r.price.price_per_hour)
-#     elif strategy == "performance":
-#         if resource_type == "qpu":
-#             candidates.sort(key=lambda r: r.qpu.available_qubits, reverse=True)
-#         elif resource_type == "cpu":
-#             candidates.sort(key=lambda r: r.cpu.available_cores, reverse=True)
-#         elif resource_type == "gpu":
-# candidates.sort(
-#     key=lambda r: r.gpu.gpu_count * r.gpu.vram_per_gpu_gb, reverse=True
-# )
-
-#     return candidates
+    return candidates

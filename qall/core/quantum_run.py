@@ -32,9 +32,9 @@ def create_quantum_worker_manager(
     if __qw_manager:
         raise RuntimeError("QuantumWorkerManager has been already initialized.")
 
-    if worker_addresses and len(worker_addresses) > 0:
-        qw_manager = QuantumWorkerManager()
+    qw_manager = QuantumWorkerManager()
 
+    if worker_addresses and len(worker_addresses) > 0:
         for address in worker_addresses:
             qw_manager.register(address=address)
     else:

@@ -53,6 +53,7 @@ class QpuTechnology(StrEnum):
     trapped_ion = "trapped_ion"
     neutral_atom = "neutral_atom"
     nv_diamond = "nv_diamond"
+    general_purpose = "general_purpose"
 
 
 class QpuModality(StrEnum):
