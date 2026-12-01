@@ -184,12 +184,12 @@ profiles:
             "pasqal": [pulser_worker],
             "quandela": [perceval_worker],
             "aqt": [qiskit_worker, cirq_worker, cudaq_worker],
-            "iqm": [qiskit_worker, cirq_worker, cudaq_worker],
+            "iqm": [qiskit_worker, cudaq_worker],
             "quobly": [qiskit_worker, cirq_worker, cudaq_worker],
             "qiskit": [qiskit_worker, cirq_worker, cudaq_worker],
-            "quantumlib": [qiskit_worker, cudaq_worker],
+            "quantumlib": [qiskit_worker, cirq_worker],
             "qperfect": [qiskit_worker, cirq_worker, cudaq_worker],
-            "nvidia": [qiskit_worker, cirq_worker, cudaq_worker],
+            "nvidia": [qiskit_worker, cudaq_worker],
         }
 
         platform_id = p.id
