@@ -34,7 +34,7 @@ def test_scaleway_qiskit_worker_bell_state(
             qc.cx(0, 1)
             qc.measure([0, 1], [0, 1])
             result = qall.sample(qc, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            return dict(result.get_counts())
         """,
         allowed_qpus=[qpu_name],
     )

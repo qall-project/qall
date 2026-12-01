@@ -25,10 +25,9 @@ def test_scaleway_perceval_worker_hong_ou_mandel(
         @qall.workflow(requirements=["perceval-quandela"])
         def main():
             circuit = pcvl.Circuit(2) // pcvl.BS()
-            proc = pcvl.Processor("SLOS", circuit)
-            proc.with_input(pcvl.BasicState([1, 1]))
-            result = qall.sample(proc, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            result = qall.sample(circuit, shots=100)
+            raw = result["results"] if isinstance(result, dict) and "results" in result else result
+            return {str(state): int(count) for state, count in raw.items()}
         """,
         allowed_qpus=[qpu_name],
     )

@@ -57,7 +57,7 @@ class PercevalScalewayQuantumWorker(QuantumWorker):
         deduplication_id = get_session_dedup_from_context(context)
 
         if not deduplication_id:
-            deduplication_id = uuid4()
+            deduplication_id = str(uuid4())
             set_session_dedup_in_context(context, deduplication_id)
 
         max_duration = kwargs.get("max_duration", "59m")

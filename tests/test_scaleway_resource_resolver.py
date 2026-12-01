@@ -52,7 +52,9 @@ def _make_profile(
     return ResourceProfile(
         provider="scaleway",
         match_strategy=strategy,
-        allowed=AllowedResourceCollection(qpu=["*"], cpu=["*"], gpu=["*"]),
+        allowed=AllowedResourceCollection(
+            qpu=allowed_qpus if allowed_qpus else ["*"], cpu=["*"], gpu=["*"]
+        ),
     )
 
 
@@ -152,6 +154,12 @@ def test_resolver_respects_min_qubits_constraint(
 def test_resolver_cheapest_vs_performance_strategy(
     tmp_path: Path, scaleway_live_resources
 ):
+    real_qpus = [
+        r.name
+        for r in scaleway_live_resources
+        if r.qpu and r.qpu.type.value == "physical"
+    ]
+
     dag, registry = _compile_dag(
         tmp_path,
         "res_strategy.py",
@@ -175,13 +183,81 @@ def test_resolver_cheapest_vs_performance_strategy(
 
     cheapest_assignments = resolve_workflow_resources(
         task_dag=dag,
-        profile=_make_profile("cheapest"),
+        profile=_make_profile("cheapest", allowed_qpus=real_qpus),
         available_resources=scaleway_live_resources,
         registry=registry,
     )
     perf_assignments = resolve_workflow_resources(
         task_dag=dag,
-        profile=_make_profile("performance"),
+        profile=_make_profile("performance", allowed_qpus=real_qpus),
+        available_resources=scaleway_live_resources,
+        registry=registry,
+    )
+
+    cheapest_qpu = next(
+        res for a in cheapest_assignments.values() for res in a.resources if res.qpu
+    )
+    perf_qpu = next(
+        res for a in perf_assignments.values() for res in a.resources if res.qpu
+    )
+
+    cheapest_cost = (
+        cheapest_qpu.price.price_per_shot
+        or cheapest_qpu.price.price_per_circuit
+        or cheapest_qpu.price.price_per_hour
+        or 0.0
+    )
+    perf_cost = (
+        perf_qpu.price.price_per_shot
+        or perf_qpu.price.price_per_circuit
+        or perf_qpu.price.price_per_hour
+        or 0.0
+    )
+
+    assert cheapest_cost <= perf_cost
+    assert perf_qpu.qpu.available_qubits >= cheapest_qpu.qpu.available_qubits
+
+
+@pytest.mark.integration
+def test_resolver_cheapest_vs_performance_strategy_emulator(
+    tmp_path: Path, scaleway_live_resources
+):
+    real_qpus = [
+        r.name
+        for r in scaleway_live_resources
+        if r.qpu and r.qpu.type.value == "emulator"
+    ]
+
+    dag, registry = _compile_dag(
+        tmp_path,
+        "res_strategy.py",
+        """
+        import qiskit
+        import qall
+
+        @qall.task(min_qubits=2)
+        def bell():
+            qc = qiskit.QuantumCircuit(2, 2)
+            qc.h(0)
+            qc.cx(0, 1)
+            qc.measure_all()
+            return qall.sample(qc, shots=10)
+
+        @qall.workflow
+        def main():
+            return bell()
+        """,
+    )
+
+    cheapest_assignments = resolve_workflow_resources(
+        task_dag=dag,
+        profile=_make_profile("cheapest", allowed_qpus=real_qpus),
+        available_resources=scaleway_live_resources,
+        registry=registry,
+    )
+    perf_assignments = resolve_workflow_resources(
+        task_dag=dag,
+        profile=_make_profile("performance", allowed_qpus=real_qpus),
         available_resources=scaleway_live_resources,
         registry=registry,
     )
@@ -252,6 +328,9 @@ def test_resolver_raises_on_incompatible_allowed_qpu(
         for r in scaleway_live_resources
         if r.qpu and r.qpu.modality.value == "analog"
     ]
+
+    print("analog_qpus", analog_qpus)
+
     if not analog_qpus:
         pytest.skip("No analog QPU available on Scaleway to test modality mismatch.")
 

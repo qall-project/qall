@@ -37,7 +37,7 @@ def test_scaleway_cudaq_worker_bell_state(
                 mz(q)
 
             result = qall.sample(bell, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            return {str(k): int(v) for k, v in result.items()}
         """,
         allowed_qpus=[qpu_name],
     )

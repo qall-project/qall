@@ -11,6 +11,8 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+import signal
+import threading
 import grpc
 
 from concurrent import futures
@@ -77,6 +79,20 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
         worker: QuantumWorker,
     ) -> None:
         self.__worker = worker
+        self.__active_context: QuantumContext | None = None
+        self.__context_lock = threading.Lock()
+
+    def _cleanup_active_context(self) -> None:
+        with self.__context_lock:
+            ctx = self.__active_context
+            self.__active_context = None
+
+        if ctx is not None:
+            try:
+                print("[WorkerExecutor] Cleaning up active context on shutdown")
+                self.__worker.close_context(ctx)
+            except Exception as exc:
+                print(f"[WorkerExecutor] Error while closing active context: {exc}")
 
     def CreateContext(
         self,
@@ -100,6 +116,9 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
                 resource=resource, context=context, **creds
             )
 
+            with self.__context_lock:
+                self.__active_context = context
+
             return context_to_proto(context)
 
         except Exception as exc:
@@ -120,6 +139,9 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
 
         try:
             context = context_from_proto(request.context)
+
+            with self.__context_lock:
+                self.__active_context = context
 
             program = self._deserialize_program(request.program)
 
@@ -178,6 +200,9 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
             context = context_from_proto(request.context)
 
             context = self.__worker.close_context(context)
+
+            with self.__context_lock:
+                self.__active_context = context
 
             return context_to_proto(context)
 
@@ -243,6 +268,13 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
         address = f"{host}:{port}"
         server.add_insecure_port(address)
 
+        def _handle_shutdown(signum, frame):
+            print(f"[WorkerExecutor] Received signal {signum}, shutting down...")
+            server.stop(grace=5)
+
+        signal.signal(signal.SIGTERM, _handle_shutdown)
+        signal.signal(signal.SIGINT, _handle_shutdown)
+
         print(f"[WorkerExecutor] Starting gRPC server on {address}")
         server.start()
 
@@ -250,4 +282,5 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
             server.wait_for_termination()
         finally:
             print("[WorkerExecutor] Stopping gRPC server")
+            self._cleanup_active_context()
             server.stop(grace=5)

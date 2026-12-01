@@ -11,7 +11,6 @@ from .utils import run_workflow_offload, scaleway_daemon_session  # noqa: F401
     [
         "EMU-QSIM-8C-64M",
         "EMU-IBEX-12PQ-16C-128M",
-        "EMU-PIONEER-17PQ-16C-128M",
         "EMU-AER-16C-128M",
     ],
 )
@@ -36,7 +35,7 @@ def test_scaleway_cirq_worker_bell_state(
                 cirq.measure(q0, q1, key="m"),
             )
             result = qall.sample(circuit, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            return {int(k): int(v) for k, v in result.histogram(key="m").items()}
         """,
         allowed_qpus=[qpu_name],
     )

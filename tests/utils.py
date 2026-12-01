@@ -129,7 +129,7 @@ def local_daemon_session(tmp_path_factory):
 def push_workflow_file(
     tmp_path: Path,
     filename: str,
-    source_code: str,
+    source: str,
     tag_name: str,
     version: str = "v1",
 ) -> str:
@@ -140,7 +140,7 @@ def push_workflow_file(
     _ensure_host_registry_writable()
 
     wf_path = tmp_path / filename
-    wf_path.write_text(textwrap.dedent(source_code), encoding="utf-8")
+    wf_path.write_text(textwrap.dedent(source), encoding="utf-8")
 
     spec = WorkflowSpec(wf_path)
     registry = BlockRegistry()
@@ -154,7 +154,7 @@ def push_workflow_file(
 def run_workflow_file(
     tmp_path: Path,
     filename: str,
-    source_code: str,
+    source: str,
     *args: Any,
     **kwargs: Any,
 ) -> Any:
@@ -167,7 +167,7 @@ def run_workflow_file(
     excluded_hashes = {art.hash for art in list_local_artifacts()}
 
     wf_path = tmp_path / filename
-    wf_path.write_text(textwrap.dedent(source_code), encoding="utf-8")
+    wf_path.write_text(textwrap.dedent(source), encoding="utf-8")
 
     input_artifact_hash: Optional[str] = None
     if args or kwargs:
@@ -202,7 +202,7 @@ def run_workflow_offload(
     allowed_qpus: list[str],
 ):
     wf_file = tmp_path / filename
-    wf_file.write_text(source, encoding="utf-8")
+    wf_file.write_text(textwrap.dedent(source), encoding="utf-8")
 
     tag, _ = build_workflow(
         entrypoint=str(wf_file),
@@ -222,6 +222,6 @@ def run_workflow_offload(
         workflow_plan=plan,
         auto_start_daemon=False,
     )
-    assert run_obj.status == "DONE"
+    assert run_obj.status == WorkflowRunStatus.DONE
     assert artifacts, "Expected at least one output artifact."
     return artifacts[0].deserialize()

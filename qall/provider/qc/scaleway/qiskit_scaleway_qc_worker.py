@@ -31,7 +31,7 @@ from qall.provider.qc.scaleway.utils import (
 
 
 @quantum_worker(
-    requirements=["qiskit-scaleway", "qiskit-qasm3-import"],
+    requirements=["qiskit-scaleway", "qiskit-qasm3-import", "ply"],
     input_format="qiskit",
     provider="scaleway",
 )

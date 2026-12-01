@@ -332,8 +332,13 @@ def sort_quantum_resources(candidates: List[Resource], strategy: str):
         )
     else:
         candidates.sort(
-            key=lambda pair: (pair[0].price.price_per_shot, pair[1].conversion_cost)
+            key=lambda pair: (
+                pair[0].price.price_per_circuit + 1000 * pair[0].price.price_per_shot,
+                pair[1].conversion_cost,
+            )
         )
+
+    # print("qpu candidates", candidates)
 
     return candidates
 

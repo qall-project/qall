@@ -25,13 +25,14 @@ def test_scaleway_pulser_worker_analog_sequence(
 
         @qall.workflow(requirements=["pulser-core"])
         def main():
-            device = qall.context.get("device") or pulser.devices.MockDevice
+            device = qall.context["device"]
             reg = pulser.Register.square(2, spacing=5.0, prefix="q")
             seq = pulser.Sequence(reg, device)
             seq.declare_channel("rydberg", "rydberg_global")
             seq.add(pulser.Pulse.ConstantPulse(1000, np.pi, 0.0, 0.0), "rydberg")
             result = qall.sample(seq, shots=100)
-            return {str(k): int(v) for k, v in dict(result).items()}
+            dict_result_bitstring = dict(result.final_bitstrings)
+            return {str(k): int(v) for k, v in dict_result_bitstring.items()}
         """,
         allowed_qpus=[qpu_name],
     )
