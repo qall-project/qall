@@ -14,6 +14,8 @@ from .utils import run_workflow_offload, scaleway_daemon_session  # noqa: F401
         "EMU-IBEX-12PQ-16C-128M",
         "EMU-PIONEER-17PQ-16C-128M",
         "EMU-QSIM-8C-64M",
+        "EMU-GARNET-20PQ-16C-128M",
+        # "QPU-GARNET-20PQ"
     ],
 )
 def test_scaleway_qiskit_worker_bell_state(
@@ -34,7 +36,7 @@ def test_scaleway_qiskit_worker_bell_state(
             qc.h(0)
             qc.cx(0, 1)
             qc.measure([0, 1], [0, 1])
-            result = qall.sample(qc, shots=100)
+            result = qall.sample(qc, shots=10)
             return dict(result.get_counts())
         """,
         allowed_qpus=[qpu_name],

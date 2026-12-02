@@ -82,6 +82,7 @@ _QUANTUM_RESULT_TYPE_MAPPING = {
     "pulser": _RESULT_TYPE_PULSER,
     "pulser.Result": _RESULT_TYPE_PULSER,
     "pulser.backend.results.Results": _RESULT_TYPE_PULSER,
+    "pulser.backend.remote.RemoteResults": _RESULT_TYPE_PULSER,
     "perceval": _RESULT_TYPE_PERCEVAL,
     "perceval.Result": _RESULT_TYPE_PERCEVAL,
 }
