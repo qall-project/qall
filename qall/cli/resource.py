@@ -18,7 +18,7 @@ from typing import Optional
 import qall.core as core
 
 from qall.object import ExecutionMode
-from qall.core.config import resolve_active_profile
+from qall.core.profile import resolve_active_profile
 
 from .utils import pretty_resources
 

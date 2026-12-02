@@ -158,7 +158,7 @@ class QuantumWorkerApi(pb2_grpc.ApiServicer):
                 **params.options,
             )
 
-            print("result from worker.run", result)
+            print("result from worker.run", type(result), result)
 
             qio_result = native_result_to_qio_result(result)
 

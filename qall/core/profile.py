@@ -11,18 +11,17 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-from typing import List, Optional
+from typing import List, Optional, Union
 from dataclasses import replace
 
-from qall.object import ResourceProfile, AllowedResourceCollection
+from qall.object import ResourceProfile, AllowedResourceCollection, ExecutionMode
 
 from qall.config import (
-    LocalConfiguration,
-    get_local_configuration,
-    get_default_configuration,
-    create_default_configuration,
-    config_exists,
-    create_configuration,
+    ProfileConfiguration,
+    get_profile_configuration,
+    create_default_profile_configuration,
+    profile_configuration_exists,
+    create_profile_configuration,
 )
 from qall.provider import (
     get_provider_client_by_name,
@@ -30,23 +29,23 @@ from qall.provider import (
 )
 
 
-def init_config(
+def init_profile_config(
     provider_name: Optional[str] = None,
     erase_exists: bool = False,
     generate_default_config: bool = True,
-) -> LocalConfiguration:
-    if not erase_exists and config_exists():
-        return get_local_configuration()
+) -> ProfileConfiguration:
+    if not erase_exists and profile_configuration_exists():
+        return get_profile_configuration()
 
     if generate_default_config:
         if provider_name is None or provider_name == "local":
-            return create_default_configuration(provider_name=provider_name)
+            return create_default_profile_configuration(provider_name=provider_name)
         else:
             provider_client = get_provider_client_by_name(provider_name)
 
-            if not config_exists() or erase_exists:
+            if not profile_configuration_exists() or erase_exists:
                 config_template = provider_client.get_default_config_template()
-                return create_configuration(config_template)
+                return create_profile_configuration(config_template)
 
     return None
 
@@ -78,28 +77,43 @@ def resolve_active_profile(
     allowed_qpus: Optional[list[str]] = None,
     allowed_cpus: Optional[list[str]] = None,
     allowed_gpus: Optional[list[str]] = None,
+    execution_mode: Union[ExecutionMode, str] = "remote",
 ) -> ResourceProfile:
-    creds = get_provider_login_credentials()
-    default_provider = creds.provider if creds else "local"
+    if isinstance(execution_mode, str):
+        execution_mode = ExecutionMode(execution_mode)
 
-    local_config = (
-        get_local_configuration() if config_exists() else init_config(default_provider)
-    )
+    if execution_mode == ExecutionMode.local:
+        default_provider = "local"
+
+        config = create_default_profile_configuration(provider_name=default_provider)
+
+    else:
+        creds = get_provider_login_credentials()
+
+        if not creds:
+            raise RuntimeError(
+                f"No creds found for remote execution. Please login first : qall login <provider>"
+            )
+
+        default_provider = creds.provider
+
+        config = (
+            get_profile_configuration()
+            if profile_configuration_exists()
+            else init_profile_config(default_provider)
+        )
 
     profile = (
-        local_config.get_profile(profile_name)
+        config.get_profile(profile_name)
         if profile_name
-        else local_config.get_default_profile()
+        else config.get_default_profile()
     )
 
     if not profile:
         raise RuntimeError(
             f"No profile found (requested: '{profile_name or 'default'}') "
-            f"in configuration. Available: {list(local_config.profiles.keys())}"
+            f"in configuration. Available: {list(config.profiles.keys())}"
         )
-
-    if profile.provider != "local" and not creds:
-        profile = get_default_configuration("local").get_default_profile()
 
     return override_profile_resources(
         profile=profile,

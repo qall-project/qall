@@ -32,7 +32,7 @@ from .log import log_cli
 from .workflow import workflow_cli
 from .resource import resource_cli
 from .checkpoint import checkpoint_cli
-from .config import config_cli
+from .profile import config_cli
 from .daemon import daemon_cli
 from .task import task_cli
 from .worker import worker_cli

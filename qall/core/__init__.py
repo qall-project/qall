@@ -33,7 +33,7 @@ from .quantum_run import (
     stop_quantum_worker_manager,
 )
 from .artifact import list_artifacts, get_artifact, download_artifact
-from .config import freeze_config, init_config
+from .profile import freeze_config, init_profile_config
 from .log import list_logs
 from .registry import (
     push_worker_on_registry,

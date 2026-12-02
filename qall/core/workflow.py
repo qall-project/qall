@@ -38,10 +38,10 @@ from qall.provider import (
 from qall.core.registry import push_workflow_on_registry
 from qall.core.provider import list_resources
 from qall.config import (
-    get_local_configuration,
-    create_default_configuration,
+    get_profile_configuration,
+    create_default_profile_configuration,
 )
-from qall.core.config import resolve_active_profile
+from qall.core.profile import resolve_active_profile
 from qall.resolver import resolve_workflow_resources
 from qall.specification.workflow import WorkflowSpec
 
@@ -98,6 +98,7 @@ def plan_workflow(
         allowed_qpus=allowed_qpus,
         allowed_cpus=allowed_cpus,
         allowed_gpus=allowed_gpus,
+        execution_mode=execution_mode,
     )
 
     available_resources = list_resources(
@@ -134,8 +135,10 @@ def deploy_workflow(
     provider_client = provider_client or get_provider_client_by_name(
         provider_credentials.provider
     )
-    local_config = get_local_configuration() or create_default_configuration()
-    profile = profile or local_config.get_default_profile()
+    profile_config = (
+        get_profile_configuration() or create_default_profile_configuration()
+    )
+    profile = profile or profile_config.get_default_profile()
 
     registry_client = registry_client or BlockRegistry()
     registry_credentials = registry_credentials or get_registry_login_credentials()
