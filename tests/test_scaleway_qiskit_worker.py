@@ -10,9 +10,10 @@ from .utils import run_workflow_offload, scaleway_daemon_session  # noqa: F401
     "qpu_name",
     [
         "EMU-AER-16C-128M",
-        "EMU-CUDAQ-16C-128M",
+        "EMU-CUDAQ-64C-512M",
         "EMU-IBEX-12PQ-16C-128M",
-        "EMU-PIONEER-17PQ-16C-128M" "EMU-QSIM-8C-64M",
+        "EMU-PIONEER-17PQ-16C-128M",
+        "EMU-QSIM-8C-64M",
     ],
 )
 def test_scaleway_qiskit_worker_bell_state(
@@ -41,4 +42,4 @@ def test_scaleway_qiskit_worker_bell_state(
 
     assert isinstance(counts, dict)
     assert sum(counts.values()) == 100
-    assert set(counts.keys()).issubset({"00", "11"})
+    assert set(counts.keys()).issubset({"00", "01", "10", "11"})

@@ -109,7 +109,6 @@ class QuantumWorkerClient:
 
         return context_from_proto(response)
 
-    @retry(delay=2, tries=10)
     def sample(
         self,
         program: Any,
@@ -149,7 +148,6 @@ class QuantumWorkerClient:
             context_from_proto(response.context),
         )
 
-    @retry(delay=2, tries=10)
     def estimate(
         self,
         program: Any,

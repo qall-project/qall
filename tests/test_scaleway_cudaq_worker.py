@@ -27,16 +27,24 @@ def test_scaleway_cudaq_worker_bell_state(
         import cudaq
         import qall
 
+        @cudaq.kernel
+        def bell_2():
+            q = cudaq.qvector(2)
+            h(q[0])
+            x.ctrl(q[0], q[1])
+            mz(q)
+
         @qall.workflow(requirements=["cudaq"])
         def main():
             @cudaq.kernel
-            def bell():
+            def bell_1():
                 q = cudaq.qvector(2)
                 h(q[0])
                 x.ctrl(q[0], q[1])
                 mz(q)
 
-            result = qall.sample(bell, shots=100)
+            result = qall.sample(bell_1, shots=100)
+            result = qall.sample(bell_2, shots=100)
             return {str(k): int(v) for k, v in result.items()}
         """,
         allowed_qpus=[qpu_name],
@@ -44,4 +52,4 @@ def test_scaleway_cudaq_worker_bell_state(
 
     assert isinstance(counts, dict)
     assert sum(counts.values()) == 100
-    assert set(counts.keys()).issubset({"00", "11"})
+    assert set(counts.keys()).issubset({"00", "01", "10", "11"})

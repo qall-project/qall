@@ -150,7 +150,7 @@ def run(
     elif clocal:
         execution_mode = ExecutionMode.classical_local_quantum_remote
 
-    artifacts = core.run(
+    _, artifacts = core.run(
         entrypoint=entrypoint,
         execution_mode=execution_mode,
         allowed_qpus=allowed_qpus,
@@ -232,7 +232,7 @@ def login(
 
     try:
         if core.login_provider(provider_name=provider_name, credentials=creds):
-            core.init_config(
+            core.init_profile_config(
                 provider_name=provider_name,
                 erase_exists=False,
                 generate_default_config=True,

@@ -13,7 +13,7 @@
 # limitations under the License.
 from typing import Optional, Union
 
-from qall.object import ExecutionMode
+from qall.object import ExecutionMode, WorkflowRun, Artifact
 
 from qall.core import (
     push_artifact,
@@ -37,7 +37,7 @@ def run(
     run_args: Optional[list] = None,
     run_kwargs: Optional[list] = None,
     run_input_artifact_hash: Optional[str] = None,
-):
+) -> tuple[WorkflowRun, list[Artifact]]:
     if isinstance(execution_mode, str):
         execution_mode = ExecutionMode(execution_mode)
 

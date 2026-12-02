@@ -56,7 +56,7 @@ class PulserScalewayQuantumWorker(QuantumWorker):
         context: QuantumContext,
         **kwargs,
     ) -> QuantumContext:
-        self.__is_emu = resource.startswith("EMU_")
+        self.__is_emu = resource.startswith("EMU")
 
         deduplication_id = get_session_dedup_from_context(context)
 
@@ -68,14 +68,12 @@ class PulserScalewayQuantumWorker(QuantumWorker):
         secret_key = kwargs.get("secret_key")
         url = kwargs.get("url")
 
-        provider = ScalewayProvider(
+        self.__connection = ScalewayProvider(
             project_id=project_id,
             secret_key=secret_key,
             url=url,
             deduplication_id=deduplication_id,
         )
-
-        self.__connection = provider
 
         devices = self.__connection.fetch_available_devices()
         device = devices[resource]

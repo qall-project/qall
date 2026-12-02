@@ -31,7 +31,7 @@ from qall.provider.qc.scaleway.utils import (
 
 
 @quantum_worker(
-    requirements=["perceval-quandela"],
+    requirements=["perceval-quandela==1.3.1", "drawsvg>=2.4.0"],
     input_format="perceval.Experiment",
     provider="scaleway",
 )

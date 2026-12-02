@@ -62,15 +62,13 @@ class CudaQScalewayQuantumWorker(QuantumWorker):
             deduplication_id = str(uuid4())
             set_session_dedup_in_context(context, deduplication_id)
 
-        project_id = (kwargs.get("project_id"),)
-        secret_key = (kwargs.get("secret_key"),)
-        url = (kwargs.get("url"),)
+        project_id = kwargs.get("project_id")
+        secret_key = kwargs.get("secret_key")
 
         cudaq.set_target(
             "scaleway",
             project_id=project_id,
             secret_key=secret_key,
-            url=url,
             max_duration=kwargs.get("max_duration", "59m"),
             max_idle_duration=kwargs.get("max_duration", "59m"),
             deduplication_id=deduplication_id,
@@ -79,9 +77,7 @@ class CudaQScalewayQuantumWorker(QuantumWorker):
 
         # As CUDA-Q cannot manage session paradigm,
         # we must manage via raw QaaS client to keep trace of the session
-        self.__client = QaaSClient(
-            project_id=project_id, secret_key=secret_key, url=url
-        )
+        self.__client = QaaSClient(project_id=project_id, secret_key=secret_key)
 
         platforms = self.__client.list_platforms(name=resource)
 

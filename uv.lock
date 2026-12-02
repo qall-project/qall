@@ -2051,7 +2051,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "qall-daemon-client", specifier = ">=0.1.13" },
     { name = "qall-registry-client", specifier = ">=0.1.2" },
-    { name = "qio", specifier = ">=0.2.11" },
+    { name = "qio", specifier = ">=0.2.13" },
     { name = "retry", specifier = "==0.9.2" },
     { name = "rustworkx", specifier = "==0.17.1" },
     { name = "s3fs", specifier = ">=2025.6.0" },
@@ -2103,16 +2103,16 @@ wheels = [
 
 [[package]]
 name = "qio"
-version = "0.2.11"
+version = "0.2.13"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "dataclasses-json" },
     { name = "openqasm3", extra = ["parser"] },
     { name = "pyqasm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fe/40/eab0def850b8164b456ed1f0a244add992452909c285e04d141bed0fa5ae/qio-0.2.11.tar.gz", hash = "sha256:84743de2df583d5fb91d06d6e548a0196b0edfd06ad493a5e67bd1205f8bb1fa", size = 57326, upload-time = "2026-11-20T08:33:59.888Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/8b/bb784906b82c6afdb418ad22db3f5aeb9d29f26145f49fceef1c102c3895/qio-0.2.13.tar.gz", hash = "sha256:8fd5384dc989f9a9c9e405993e1cb41b670033ef60598c40faff8813bd7da535", size = 57363, upload-time = "2026-12-02T11:51:09.686Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/c0/d57799a7ccf619b4e27711581d662d0dd9adf9a418fc31ac155ef76c9834/qio-0.2.11-py3-none-any.whl", hash = "sha256:a3ffedf468fa1f540261ddf6db02ac3f1512a29dc42d5194038a48e3e3a8fc18", size = 99153, upload-time = "2026-11-20T08:33:58.871Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/4a/ed42e8b19807760741e2361aa239824fb0ed55e3abfbd28242d619781f82/qio-0.2.13-py3-none-any.whl", hash = "sha256:0d4b46822135bc2c937b562d078d35c30118c99d6d5e97e5a87b4983b12ca6fb", size = 99264, upload-time = "2026-12-02T11:51:08.599Z" },
 ]
 
 [[package]]
