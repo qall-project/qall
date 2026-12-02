@@ -13,7 +13,11 @@
 # limitations under the License.
 from typing import Any
 
-from qio.core import QuantumProgram, QuantumProgramResult
+from qio.core import (
+    QuantumProgram,
+    QuantumProgramResult,
+    QuantumProgramSerializationFormat,
+)
 
 _CIRCUIT_TYPE_QISKIT_CIRCUIT = "qiskit.QuantumCircuit"
 _CIRCUIT_TYPE_CIRQ_CIRCUIT = "cirq.Circuit"
@@ -78,6 +82,7 @@ _QUANTUM_RESULT_TYPE_MAPPING = {
     "pulser": _RESULT_TYPE_PULSER,
     "pulser.Result": _RESULT_TYPE_PULSER,
     "pulser.backend.results.Results": _RESULT_TYPE_PULSER,
+    "pulser.backend.remote.RemoteResults": _RESULT_TYPE_PULSER,
     "perceval": _RESULT_TYPE_PERCEVAL,
     "perceval.Result": _RESULT_TYPE_PERCEVAL,
 }
@@ -202,7 +207,9 @@ def native_program_to_qio_program(program: Any) -> QuantumProgram:
     if c_type == _CIRCUIT_TYPE_QISKIT_CIRCUIT:
         return QuantumProgram.from_qiskit_circuit(program)
     elif c_type == _CIRCUIT_TYPE_CIRQ_CIRCUIT:
-        return QuantumProgram.from_cirq_circuit(program)
+        return QuantumProgram.from_cirq_circuit(
+            program, QuantumProgramSerializationFormat.QASM_V2
+        )
     elif c_type == _CIRCUIT_TYPE_CUDAQ_KERNEL:
         return QuantumProgram.from_cudaq_kernel(program)
     elif c_type == _CIRCUIT_TYPE_MIMIQ_CIRCUIT:

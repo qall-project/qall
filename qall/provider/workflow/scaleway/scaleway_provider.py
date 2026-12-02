@@ -97,6 +97,7 @@ profiles:
         return platforms is not None and len(platforms) > 0
 
     def create_workflow(
+        self,
         tag: Tag,
         registry: str,
         profile: ResourceProfile,
@@ -183,12 +184,12 @@ profiles:
             "pasqal": [pulser_worker],
             "quandela": [perceval_worker],
             "aqt": [qiskit_worker, cirq_worker, cudaq_worker],
-            "iqm": [qiskit_worker, cirq_worker, cudaq_worker],
+            "iqm": [qiskit_worker, cudaq_worker],
             "quobly": [qiskit_worker, cirq_worker, cudaq_worker],
             "qiskit": [qiskit_worker, cirq_worker, cudaq_worker],
-            "quantumlib": [qiskit_worker, cudaq_worker],
+            "quantumlib": [qiskit_worker, cirq_worker],
             "qperfect": [qiskit_worker, cirq_worker, cudaq_worker],
-            "nvidia": [qiskit_worker, cirq_worker, cudaq_worker],
+            "nvidia": [qiskit_worker, cudaq_worker],
         }
 
         platform_id = p.id
@@ -261,6 +262,7 @@ profiles:
             "photonic": QpuTechnology.discrete_photon,
             "trapped_ion": QpuTechnology.trapped_ion,
             "neutral_atom": QpuTechnology.neutral_atom,
+            "general_purpose": QpuTechnology.general_purpose,
         }
 
         return tech_map.get(tech_str.lower(), QpuTechnology.unknown)

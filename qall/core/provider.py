@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Optional, Union
 
-from qall.object import ExecutionMode
+from qall.object import ExecutionMode, Resource
 
 from qall.provider import (
     get_provider_client_by_name,
@@ -27,6 +27,8 @@ from qall.provider import (
 
 
 def login_provider(provider_name: str, **kwargs) -> bool:
+    provider_name = provider_name.lower()
+
     provider_client = get_provider_client_by_name(provider_name)
 
     login_successful = provider_client.login(**kwargs)
@@ -44,7 +46,9 @@ def logout_provider() -> str:
 def list_resources(
     provider_name: Optional[str] = None,
     execution_mode: Union[ExecutionMode, str] = "remote",
-):
+) -> list[Resource]:
+    provider_name = provider_name.lower()
+
     if isinstance(execution_mode, str):
         execution_mode = ExecutionMode(execution_mode)
 

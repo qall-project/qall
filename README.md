@@ -49,12 +49,9 @@ Write your pythonic workflow:
 ```Python
 from qall import task, workflow
 
-def _get_value(val):
-    return 0.5 * val
-
 @task(min_cpu=2)
 def prepare_data(val : float):
-    return [0.1, 0.2, 0.3] * _get_value(val)
+    return [0.1, 0.2, 0.3]
 
 @workflow
 def main():
@@ -65,7 +62,7 @@ def main():
 Run it locally:
 
 ```bash
-qall run my_workflow.py --local
+qall run my_workflow.py --local # or --clocal to offload quantum
 ```
 
 Run it remotely :
@@ -80,7 +77,7 @@ The same execution model is designed to extend from local development to managed
 
 | Qall-compliant provider | Integration status | CPU | GPU | QPU | emulated QPU
 |---|---|---|---|---|---|
-|Local | ⚙️ | ⚙️ | ❌ | ❌| Qsim, Aer <br> ⚙️ CUDA-Q
+|Local | ✅ | ✅ | ❌ | ❌| Qsim, Aer <br> ⚙️ CUDA-Q
 |Scaleway ([website](https://www.scaleway.com/unified-computing-service/)) | ⚙️ | ⚙️ | ⚙️ | Quandela, Pasqal, IQM, AQT | CUDA-Q, Aer, Qsim
 
 ## Quantum / hybrid example

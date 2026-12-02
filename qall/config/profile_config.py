@@ -23,7 +23,7 @@ from qall.object import ResourceProfile, AllowedResourceCollection
 
 @dataclass_json
 @dataclass
-class LocalConfiguration:
+class ProfileConfiguration:
     """
     Maps user-defined, dynamic profile keys (e.g., 'prod', 'dev', 'my-test')
     """
@@ -34,8 +34,8 @@ class LocalConfiguration:
     @classmethod
     def create_default_configuration(
         cls, provider_name: str, filepath: Optional[Path | str] = None
-    ) -> "LocalConfiguration":
-        config = LocalConfiguration(
+    ) -> "ProfileConfiguration":
+        config = ProfileConfiguration(
             version="1.0",
             profiles={
                 "default": ResourceProfile(
@@ -53,7 +53,7 @@ class LocalConfiguration:
         return config
 
     @classmethod
-    def from_yaml(cls, data: str) -> "LocalConfiguration":
+    def from_yaml(cls, data: str) -> "ProfileConfiguration":
         """
         Parses raw YAML string content into a LocalConfiguration object.
 
@@ -85,7 +85,7 @@ class LocalConfiguration:
         return cls.from_dict(parsed_dict)
 
     @classmethod
-    def from_yaml_file(cls, filepath: Path | str) -> "LocalConfiguration":
+    def from_yaml_file(cls, filepath: Path | str) -> "ProfileConfiguration":
         """Reads a qall.yml file and deserializes it into a structured Python object."""
         path = Path(filepath)
         if not path.exists():

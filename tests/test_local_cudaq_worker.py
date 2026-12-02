@@ -44,3 +44,32 @@ def test_cudaq_local_worker_end_to_end(tmp_path: Path, local_daemon_session):
     assert isinstance(counts, dict)
     assert sum(counts.values()) == 100
     assert set(counts.keys()).issubset({"00", "11"})
+
+
+def test_cudaq_local_worker_end_to_end_private_kernel(
+    tmp_path: Path, local_daemon_session
+):
+    counts = run_workflow_file(
+        tmp_path,
+        "cudaq_bell_wf.py",
+        """
+        import cudaq
+        import qall
+
+        @qall.workflow(requirements=["cudaq"])
+        def main():
+            @cudaq.kernel
+            def bell():
+                q = cudaq.qvector(2)
+                h(q[0])
+                x.ctrl(q[0], q[1])
+                mz(q)
+
+            result = qall.sample(bell, shots=100)
+            return {str(k): int(v) for k, v in result.items()}
+        """,
+    )
+
+    assert isinstance(counts, dict)
+    assert sum(counts.values()) == 100
+    assert set(counts.keys()).issubset({"00", "11"})

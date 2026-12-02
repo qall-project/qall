@@ -32,7 +32,7 @@ from qall.provider.qc.scaleway.utils import (
 
 
 @quantum_worker(
-    requirements=["pulser-scaleway"],
+    requirements=["pulser-scaleway>=0.1.10"],
     input_format="pulser",
     provider="scaleway",
 )
@@ -48,7 +48,6 @@ class PulserScalewayQuantumWorker(QuantumWorker):
         super().__init__()
 
         self.__connection = None
-        self.__is_emu = False
 
     def create_context(
         self,
@@ -56,51 +55,47 @@ class PulserScalewayQuantumWorker(QuantumWorker):
         context: QuantumContext,
         **kwargs,
     ) -> QuantumContext:
-        self.__is_emu = resource.startswith("EMU_")
-
         deduplication_id = get_session_dedup_from_context(context)
 
         if not deduplication_id:
-            deduplication_id = uuid4()
+            deduplication_id = str(uuid4())
             set_session_dedup_in_context(context, deduplication_id)
 
         project_id = kwargs.get("project_id")
         secret_key = kwargs.get("secret_key")
         url = kwargs.get("url")
+        max_duration = kwargs.get("max_duration", "59m")
+        max_idle_duration = kwargs.get("max_idle_duration", "59m")
 
-        provider = ScalewayProvider(
+        self.__connection = ScalewayProvider(
             project_id=project_id,
             secret_key=secret_key,
             url=url,
             deduplication_id=deduplication_id,
+            max_duration=max_duration,
+            max_idle_duration=max_idle_duration,
         )
-
-        self.__connection = provider
 
         devices = self.__connection.fetch_available_devices()
         device = devices[resource]
 
         context.add_bin_field("device", device)
 
-        if self.__is_emu:
-            client = self.__connection._client
+        client = self.__connection._client
 
-            platforms = client.list_platforms(name=resource)
+        platforms = client.list_platforms(name=resource)
 
-            assert platforms
-            assert len(platforms) == 1
+        assert platforms
+        assert len(platforms) == 1
 
-            max_duration = kwargs.get("max_duration", "59m")
-            max_idle_duration = kwargs.get("max_duration", "59m")
+        active_session = client.create_session(
+            platform_id=platforms[0].id,
+            deduplication_id=deduplication_id,
+            max_duration=max_duration,
+            max_idle_duration=max_idle_duration,
+        )
 
-            active_session = client.create_session(
-                platform_id=platforms[0].id,
-                deduplication_id=deduplication_id,
-                max_duration=max_duration,
-                max_idle_duration=max_idle_duration,
-            )
-
-            add_session_id_in_context(context, active_session.id)
+        add_session_id_in_context(context, active_session.id)
 
         return context
 
@@ -119,26 +114,20 @@ class PulserScalewayQuantumWorker(QuantumWorker):
     ) -> Any:
         backend = QPUBackend(sequence=program, connection=self.__connection)
 
-        if self.__is_emu:
-            session_ids = list_session_ids_from_context(context)
-
-            if not session_ids:
-                raise RuntimeError("no assigned session")
-
         job_params = kwargs.get("job_params", None)
         wait = kwargs.get("wait", True)
 
         if job_params:
-            results = backend.run(job_params=job_params, wait=wait)
+            results = backend.run(job_params=job_params, wait=wait).results
         else:
             variables = kwargs.get("variables", None)
 
             results = backend.run(
                 job_params=[{"runs": shots, "variables": variables}],
                 wait=wait,
-            )
+            ).results
 
-        return results
+        return results[-1]
 
     def estimate(self, program, shots, context, **kwargs):
         return super().estimate(program, shots, context, **kwargs)
@@ -148,10 +137,9 @@ class PulserScalewayQuantumWorker(QuantumWorker):
         context: QuantumContext,
         **kwargs,
     ) -> None:
-        if self.__is_emu:
-            session_ids = list_session_ids_from_context(context)
+        session_ids = list_session_ids_from_context(context)
 
-            for session_id in session_ids:
-                self.__connection._client.terminate_session(session_id)
+        for session_id in session_ids:
+            self.__connection._client.terminate_session(session_id)
 
-            return context
+        return context
