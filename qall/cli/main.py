@@ -151,7 +151,7 @@ def run(
         execution_mode = ExecutionMode.classical_local_quantum_remote
 
     _, artifacts = core.run(
-        entrypoint=entrypoint,
+        entrypoint_file=entrypoint,
         execution_mode=execution_mode,
         allowed_qpus=allowed_qpus,
         allowed_gpus=allowed_gpus,

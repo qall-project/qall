@@ -93,7 +93,7 @@ def create_workflow_run(
                     "No qall daemon running. Start it first, or set auto_start_daemon=True."
                 )
             logger.info("Daemon not running. Starting local daemon...")
-            start_daemon(detach=True)
+            start_daemon()
 
         if workflow_plan.task_assignments:
             apply_resource_assignments(
