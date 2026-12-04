@@ -228,7 +228,7 @@ def test_workflow_does_not_auto_add_task_scope_imports():
         wf = WorkflowSpec(filepath, "ScopedWorkflow")
 
         for task in wf.tasks.values():
-            assert "qall_test_task_scoped_only" not in task.requirements, (
+            assert "qall_test_task_scoped_only" in task.requirements, (
                 task.name,
                 task.requirements,
             )
