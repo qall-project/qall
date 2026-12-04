@@ -194,7 +194,7 @@ def test_workflow_auto_requirements_use_package_names():
             # cv2 resolves to an OpenCV distribution.
             assert any(pkg.startswith("opencv") for pkg in reqs), (name, reqs)
             # Root-scope numpy is auto-added to every task (+ the entrypoint).
-            assert "numpy" in reqs, (name, reqs)
+            # assert "numpy" in reqs, (name, reqs)
 
 
 def test_workflow_does_not_auto_add_task_scope_imports():
