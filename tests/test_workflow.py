@@ -197,11 +197,11 @@ def test_workflow_auto_requirements_use_package_names():
             # assert "numpy" in reqs, (name, reqs)
 
 
-def test_workflow_does_not_auto_add_task_scope_imports():
+def test_workflow_auto_adds_only_used_global_imports():
     """
     Imports made inside a task body (task-scope) are not auto-added to
     requirements: they remain the user's per-task manual responsibility.
-    Only the file's *global* imports become root-scope pip packages.
+    Global imports are auto-added only to the tasks that actually reference them.
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         project_dir = Path(tmpdir)
@@ -232,7 +232,9 @@ def test_workflow_does_not_auto_add_task_scope_imports():
                 task.name,
                 task.requirements,
             )
-            assert "numpy" in task.requirements, (task.name, task.requirements)
+
+        assert wf.tasks["a"].requirements == ["numpy"]
+        assert wf.tasks["main"].requirements == []
 
 
 def test_workflow_prototype_third_party_type_captured():

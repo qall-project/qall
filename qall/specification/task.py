@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Literal, Callable, Any, ClassVar, Optional, Union
 
 from .imports import (
+    discover_file_global_imports,
     external_import_module_names,
     lenient_imports,
     map_imports_to_packages,
@@ -122,17 +123,25 @@ class TaskSpec:
             #     self.requirements = merge_requirements(
             #         self.requirements, TaskSpec._discovered_requirements
             #     )
-            used_external_modules = {
+            src_file = inspect.getsourcefile(self.func)
+            global_modules = (
+                discover_file_global_imports(src_file)
+                if src_file and Path(src_file).exists()
+                else set()
+            )
+            used_modules = external_import_module_names(
+                self.imports.get("external_imports", [])
+            )
+            discovered_for_task = {
                 name
-                for name in external_import_module_names(
-                    self.imports.get("external_imports", [])
-                )
+                for name in (global_modules & used_modules)
                 if name not in _STDLIB_NAMES and name != "qall"
             }
-            if used_external_modules:
+
+            if discovered_for_task:
                 self.requirements = merge_requirements(
                     self.requirements,
-                    map_imports_to_packages(used_external_modules),
+                    map_imports_to_packages(discovered_for_task),
                 )
 
         # Deserialized from JSON
