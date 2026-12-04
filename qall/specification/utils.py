@@ -337,7 +337,7 @@ def _compile_tasks(filepath: Path):
                 target_cls = getattr(mod, "TaskSpec")
                 target_cls._parent_workflow = TaskSpec._parent_workflow
                 target_cls._mode = TaskSpec._mode
-                target_cls._discovered_requirements = TaskSpec._discovered_requirements
+                # target_cls._discovered_requirements = TaskSpec._discovered_requirements
 
     module_name = filepath.stem
     safe_module_name = f"qall.plugins.{module_name}"
@@ -350,9 +350,9 @@ def _compile_tasks(filepath: Path):
     # the workflow's root-scope dependencies, auto-added to every task defined
     # in the file. Imports made inside task bodies (task-scope) are not
     # auto-added: they are the user's per-task piprequirements responsibility.
-    TaskSpec._discovered_requirements = map_imports_to_packages(
-        discover_file_global_imports(filepath)
-    )
+    # TaskSpec._discovered_requirements = map_imports_to_packages(
+    # discover_file_global_imports(filepath)
+    # )
 
     # Statically discover the *project's* third-party imports so missing
     # packages do not crash compilation: they are stubbed during execution
@@ -375,7 +375,7 @@ def _compile_tasks(filepath: Path):
             spec.loader.exec_module(module)
     finally:
         TaskSpec.execution()
-        TaskSpec._discovered_requirements = None
+        # TaskSpec._discovered_requirements = None
         for mod_name, mod in list(sys.modules.items()):
             if (
                 "qall" in mod_name
@@ -385,9 +385,9 @@ def _compile_tasks(filepath: Path):
                 if hasattr(mod, "TaskSpec"):
                     target_cls = getattr(mod, "TaskSpec")
                     target_cls._mode = TaskSpec._mode
-                    target_cls._discovered_requirements = (
-                        TaskSpec._discovered_requirements
-                    )
+                    # target_cls._discovered_requirements = (
+                    #     TaskSpec._discovered_requirements
+                    # )
 
         if safe_module_name in sys.modules.keys():
             sys.modules.pop(safe_module_name)

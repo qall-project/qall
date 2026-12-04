@@ -35,9 +35,12 @@ from pathlib import Path
 from typing import Literal, Callable, Any, ClassVar, Optional, Union
 
 from .imports import (
+    discover_file_global_imports,
     external_import_module_names,
     lenient_imports,
+    map_imports_to_packages,
     merge_requirements,
+    _STDLIB_NAMES,
 )
 
 from .run_analyzer import extract_runs
@@ -116,9 +119,29 @@ class TaskSpec:
 
             # Auto-populate requirements with the third-party packages
             # discovered for the workflow being compiled (if any).
-            if TaskSpec._discovered_requirements:
+            # if TaskSpec._discovered_requirements:
+            #     self.requirements = merge_requirements(
+            #         self.requirements, TaskSpec._discovered_requirements
+            #     )
+            src_file = inspect.getsourcefile(self.func)
+            global_modules = (
+                discover_file_global_imports(src_file)
+                if src_file and Path(src_file).exists()
+                else set()
+            )
+            used_modules = external_import_module_names(
+                self.imports.get("external_imports", [])
+            )
+            discovered_for_task = {
+                name
+                for name in (global_modules & used_modules)
+                if name not in _STDLIB_NAMES and name != "qall"
+            }
+
+            if discovered_for_task:
                 self.requirements = merge_requirements(
-                    self.requirements, TaskSpec._discovered_requirements
+                    self.requirements,
+                    map_imports_to_packages(discovered_for_task),
                 )
 
         # Deserialized from JSON

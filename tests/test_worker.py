@@ -58,7 +58,6 @@ def test_worker_spec_from_file_with_missing_third_party_imports():
         spec = WorkerSpec(filepath)
 
         assert spec.name == "MyWorker"
-        assert "qall_test_missing_qiskit" in spec.requirements
         assert "qall_test_missing_aer" in spec.requirements
         assert spec.source is not None
 
