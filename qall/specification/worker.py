@@ -31,8 +31,9 @@ from qall.provider.worker import QuantumWorker
 from qall.interop.mapping import normalize_circuit_type
 
 from .imports import (
+    _STDLIB_NAMES,
     discover_external_imports,
-    discover_file_global_imports,
+    external_import_module_names,
     lenient_imports,
     map_imports_to_packages,
     merge_requirements,
@@ -204,10 +205,10 @@ class WorkerSpec:
             # Auto-add the worker file's *global* third-party imports (mapped
             # to real package names); imports inside the worker's methods are
             # the user's explicit requirements responsibility.
-            self.requirements = merge_requirements(
-                self.requirements,
-                map_imports_to_packages(discover_file_global_imports(filepath)),
-            )
+            # self.requirements = merge_requirements(
+            #     self.requirements,
+            #     map_imports_to_packages(discover_file_global_imports(filepath)),
+            # )
             clean_source = self._extract_class_source(
                 source,
                 worker_cls.class_name,
@@ -227,6 +228,10 @@ class WorkerSpec:
                 )
                 merge_synthesized_imports(self.imports, synthesized)
 
+                self.requirements = merge_requirements(
+                    self.requirements,
+                    _discovered_worker_packages(self.imports),
+                )
                 # Also transport every helper function defined directly in the
                 # worker file, so the source emitted below is self-contained.
                 for name, val in module_globals.items():
@@ -403,6 +408,15 @@ class WorkerSpec:
         raise RuntimeError(
             f"Class {cls.__name__!r} is not decorated with " f"@quantum_worker."
         )
+
+
+def _discovered_worker_packages(imports: dict[str, list[str]]) -> set[str]:
+    used_external_modules = {
+        name
+        for name in external_import_module_names(imports.get("external_imports", []))
+        if name not in _STDLIB_NAMES and name != "qall"
+    }
+    return map_imports_to_packages(used_external_modules)
 
 
 def _extract_imports_from_worker(cls: type) -> dict[str, list[str]]:

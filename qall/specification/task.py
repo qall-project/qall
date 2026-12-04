@@ -37,7 +37,9 @@ from typing import Literal, Callable, Any, ClassVar, Optional, Union
 from .imports import (
     external_import_module_names,
     lenient_imports,
+    map_imports_to_packages,
     merge_requirements,
+    _STDLIB_NAMES,
 )
 
 from .run_analyzer import extract_runs
@@ -116,9 +118,21 @@ class TaskSpec:
 
             # Auto-populate requirements with the third-party packages
             # discovered for the workflow being compiled (if any).
-            if TaskSpec._discovered_requirements:
+            # if TaskSpec._discovered_requirements:
+            #     self.requirements = merge_requirements(
+            #         self.requirements, TaskSpec._discovered_requirements
+            #     )
+            used_external_modules = {
+                name
+                for name in external_import_module_names(
+                    self.imports.get("external_imports", [])
+                )
+                if name not in _STDLIB_NAMES and name != "qall"
+            }
+            if used_external_modules:
                 self.requirements = merge_requirements(
-                    self.requirements, TaskSpec._discovered_requirements
+                    self.requirements,
+                    map_imports_to_packages(used_external_modules),
                 )
 
         # Deserialized from JSON
