@@ -55,6 +55,16 @@ PLUGIN_ALIAS = "rclone"
 # Architecture tags published for the rclone Docker volume plugin.
 _PLUGIN_ARCHITECTURES = frozenset({"amd64", "arm64"})
 
+# Host directories the plugin bind-mounts at install time (verified against
+# the plugin's own config: /var/lib/docker-plugins/rclone/config is mounted
+# at /data/config and .../cache at /data/cache). Unlike container bind
+# mounts, Docker does NOT auto-create plugin bind sources: the install fails
+# until both directories exist on the engine's host.
+PLUGIN_HOST_DIRS = (
+    Path("/var/lib/docker-plugins/rclone/config"),
+    Path("/var/lib/docker-plugins/rclone/cache"),
+)
+
 _MACOS_FUSE_DETAIL = "provided by the Docker Desktop Linux VM"
 
 
@@ -412,6 +422,62 @@ def _plugin_check(
     )
 
 
+def _plugin_dirs_fix() -> str:
+    return "sudo mkdir -p " + " ".join(str(path) for path in PLUGIN_HOST_DIRS)
+
+
+def _plugin_dirs_check(system: str) -> DependencyCheck:
+    """Checks that the plugin's host bind directories exist.
+
+    Docker never auto-creates plugin bind sources (unlike container binds):
+    ``docker plugin install`` fails until both directories exist on the
+    engine's host (verified against the plugin's own mount config).
+    """
+    if system == "Darwin":
+        return DependencyCheck(
+            name="plugin-dirs",
+            ok=True,
+            required=False,
+            detail=(
+                "managed by the Docker Desktop Linux VM "
+                f"({'/'.join(PLUGIN_HOST_DIRS[0].parts[:4])}/...); "
+                "not verifiable from macOS."
+            ),
+            hint=(
+                "Docker Desktop resolves plugin mounts inside its VM; if the "
+                "plugin install still fails, recreate the directories there."
+            ),
+        )
+
+    missing = [str(path) for path in PLUGIN_HOST_DIRS if not _path_exists(str(path))]
+
+    if not missing:
+        return DependencyCheck(
+            name="plugin-dirs",
+            ok=True,
+            required=True,
+            detail=(
+                "Plugin config/cache directories exist ("
+                + ", ".join(str(path) for path in PLUGIN_HOST_DIRS)
+                + ")."
+            ),
+            hint="The rclone plugin bind-mounts these host directories.",
+        )
+
+    return DependencyCheck(
+        name="plugin-dirs",
+        ok=False,
+        required=True,
+        detail="Missing plugin directories: " + ", ".join(missing) + ".",
+        hint=(
+            "Docker does not auto-create plugin bind sources: the rclone "
+            "plugin refuses to install until these directories exist."
+        ),
+        fix=_plugin_dirs_fix(),
+        fixable=True,
+    )
+
+
 ### FUSE detection ###
 
 
@@ -609,6 +675,7 @@ def check_dataloader_dependencies(
 
     checks = [
         _docker_check(version),
+        _plugin_dirs_check(system),
         _plugin_check(plugins, arch, rootless, list_error),
     ]
 
@@ -651,6 +718,34 @@ def _planned_argv(check: DependencyCheck) -> Optional[list[str]]:
     if not check.fix:
         return None
     return shlex.split(check.fix)
+
+
+def _missing_plugin_dirs() -> list[Path]:
+    return [p for p in PLUGIN_HOST_DIRS if not _path_exists(str(p))]
+
+
+def _ensure_plugin_dirs(run=_run) -> None:
+    """Creates the plugin's host bind directories when missing.
+
+    ``docker plugin install`` fails when a plugin bind source does not
+    exist, and Docker never auto-creates them. A plain ``mkdir`` is tried
+    first (enough when the caller owns ``/var/lib/docker-plugins``, e.g.
+    running as root); ``sudo mkdir -p`` is the fallback. Both failing raises
+    a clean error carrying the exact commands.
+    """
+    missing = _missing_plugin_dirs()
+    if not missing:
+        return
+
+    argv = ["mkdir", "-p", *(str(path) for path in missing)]
+    try:
+        run(argv)
+        return
+    except DataloaderDependencyError:
+        pass
+
+    sudo_argv = ["sudo", "mkdir", "-p", *(str(path) for path in missing)]
+    run(sudo_argv)
 
 
 def install_dataloader_dependencies(
@@ -700,11 +795,20 @@ def install_dataloader_dependencies(
         if dry_run:
             continue
 
-        if check.name == "rclone-plugin" and argv[:3] == [
+        if check.name == "plugin-dirs":
+            # Docker never auto-creates plugin bind sources; creating them
+            # is a precondition of the rclone plugin install below.
+            _ensure_plugin_dirs(_run)
+        elif check.name == "rclone-plugin" and argv[:3] == [
             "docker",
             "plugin",
             "install",
         ]:
+            # Defensive: the directories can be reported present yet be
+            # gone by install time, and the plugin install hard-fails
+            # without them.
+            _ensure_plugin_dirs(_run)
+
             image = argv[3]
             plugin_client = client
             if plugin_client is None:

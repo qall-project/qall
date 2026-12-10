@@ -37,10 +37,9 @@ def host_volumes_root() -> Path:
     daemon (env-overridable via ``QALL_HOST_VOLUMES_ROOT``).
 
     Callers must canonicalise the returned path once (``.resolve()``) and reuse
-    that exact string everywhere (bind source, bind target, daemon flag) so the
-    host, the containerised daemon and the Docker engine all agree on it — on
-    macOS ``/tmp`` is a symlink to ``/private/tmp`` and the plugin runs inside
-    the Docker Desktop VM.
+    that exact string everywhere (bind source and bind target) so the host, the
+    containerised daemon and the Docker engine all agree on it — on macOS
+    ``/tmp`` is a symlink to ``/private/tmp``.
     """
     override = os.environ.get("QALL_HOST_VOLUMES_ROOT")
     if override:

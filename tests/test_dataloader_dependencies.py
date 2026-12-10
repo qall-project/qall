@@ -91,9 +91,16 @@ def _ok_client(**kwargs):
 
 @pytest.fixture
 def linux(monkeypatch):
-    """A healthy Linux host: /dev/fuse, fusermount3 and apt-get available."""
+    """A healthy Linux host: /dev/fuse, fusermount3, apt-get and the plugin
+    bind directories available."""
+    plugin_dirs = {str(path) for path in deps.PLUGIN_HOST_DIRS}
+
     monkeypatch.setattr(deps, "_read_os_release", lambda: {"ID": "debian"})
-    monkeypatch.setattr(deps, "_path_exists", lambda path: path == "/dev/fuse")
+    monkeypatch.setattr(
+        deps,
+        "_path_exists",
+        lambda path: path == "/dev/fuse" or path in plugin_dirs,
+    )
     monkeypatch.setattr(
         deps,
         "_which",
@@ -415,7 +422,16 @@ def test_install_fuse_with_assume_yes(linux, monkeypatch):
         calls.append((argv, kwargs))
 
     monkeypatch.setattr(deps.subprocess, "run", _fake_run)
-    monkeypatch.setattr(deps, "_path_exists", lambda path: False)
+    monkeypatch.setattr(
+        deps,
+        "_path_exists",
+        lambda path: path in {str(p) for p in deps.PLUGIN_HOST_DIRS},
+    )
+    monkeypatch.setattr(
+        deps,
+        "_which",
+        lambda name: "/usr/bin/apt-get" if name == "apt-get" else None,
+    )
     client = _ok_client()
     report = deps.check_dataloader_dependencies(client=client, platform="Linux")
 
@@ -495,3 +511,105 @@ def test_install_falls_back_to_cli_when_sdk_signature_differs(linux, monkeypatch
     ]
     assert calls and calls[0][0] == expected
     assert result.commands == [expected]
+
+
+### Plugin bind directories ###
+
+
+def test_plugin_dirs_ok_on_linux(linux):
+    report = deps.check_dataloader_dependencies(client=_ok_client(), platform="Linux")
+
+    check = _by_name(report)["plugin-dirs"]
+    assert check.ok and check.required
+    assert "config" in check.detail and "cache" in check.detail
+
+
+def test_missing_plugin_dirs_fail_the_report(linux, monkeypatch):
+    monkeypatch.setattr(deps, "_path_exists", lambda path: path == "/dev/fuse")
+
+    report = deps.check_dataloader_dependencies(client=_ok_client(), platform="Linux")
+    check = _by_name(report)["plugin-dirs"]
+
+    assert not report.ok
+    assert "plugin-dirs" in [c.name for c in report.missing]
+    assert not check.ok and check.required
+    assert check.fixable
+    assert check.fix == "sudo mkdir -p " + " ".join(
+        str(p) for p in deps.PLUGIN_HOST_DIRS
+    )
+
+
+def test_plugin_dirs_are_informational_on_macos(linux):
+    report = deps.check_dataloader_dependencies(client=_ok_client(), platform="Darwin")
+
+    check = _by_name(report)["plugin-dirs"]
+    assert check.ok
+    assert not check.required
+
+
+def test_install_creates_plugin_dirs_before_plugin_install(linux, monkeypatch):
+    # Everything except the plugin directories is missing.
+    monkeypatch.setattr(deps, "_path_exists", lambda path: False)
+    calls = []
+
+    def fake_run(argv):
+        calls.append(argv)
+
+    monkeypatch.setattr(deps, "_run", fake_run)
+    client = _FakeClient()
+    report = deps.check_dataloader_dependencies(client=client, platform="Linux")
+
+    result = deps.install_dataloader_dependencies(
+        report=report, client=client, assume_yes=True
+    )
+
+    mkdir_argv = ["mkdir", "-p", *(str(p) for p in deps.PLUGIN_HOST_DIRS)]
+    assert calls[0] == mkdir_argv
+    # The directories were created before the plugin was installed.
+    assert client.plugins.installed == [("rclone/docker-volume-rclone:amd64", "rclone")]
+    assert "plugin-dirs" in result.installed
+    assert "rclone-plugin" in result.installed
+
+
+def test_plugin_dirs_falls_back_to_sudo(linux, monkeypatch):
+    monkeypatch.setattr(deps, "_path_exists", lambda path: path == "/dev/fuse")
+    attempts = []
+
+    def fake_run(argv):
+        attempts.append(argv)
+        if argv[0] == "mkdir":
+            raise DataloaderDependencyError("Permission denied")
+
+    monkeypatch.setattr(deps, "_run", fake_run)
+    client = _ok_client()
+    report = deps.check_dataloader_dependencies(client=client, platform="Linux")
+
+    result = deps.install_dataloader_dependencies(
+        report=report, client=client, assume_yes=True
+    )
+
+    assert attempts[0][0] == "mkdir"
+    assert attempts[1][:3] == ["sudo", "mkdir", "-p"]
+    assert "plugin-dirs" in result.installed
+
+
+def test_plugin_dirs_failure_carries_exact_commands(linux, monkeypatch):
+    monkeypatch.setattr(deps, "_path_exists", lambda path: path == "/dev/fuse")
+
+    def fake_run(argv):
+        raise DataloaderDependencyError(
+            "failed", hint=f"Run it manually: {' '.join(argv)}"
+        )
+
+    monkeypatch.setattr(deps, "_run", fake_run)
+    client = _ok_client()
+    report = deps.check_dataloader_dependencies(client=client, platform="Linux")
+
+    with pytest.raises(DataloaderDependencyError) as raised:
+        deps.install_dataloader_dependencies(
+            report=report, client=client, assume_yes=True
+        )
+
+    message = str(raised.value)
+    assert "sudo mkdir -p" in message
+    assert all(str(p) in message for p in deps.PLUGIN_HOST_DIRS)

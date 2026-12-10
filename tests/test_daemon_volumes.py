@@ -35,10 +35,7 @@ from docker.errors import NotFound
 import qall.config.dataloader as config_dataloader
 import qall.runtime.dataloader as runtime_dataloader
 from qall.config.paths import DEFAULT_HOST_VOLUMES_ROOT
-from qall.daemon.docker_manager import (
-    DockerDaemonManager,
-    dataloader_volumes_dir,
-)
+from qall.daemon.docker_manager import DockerDaemonManager
 from qall.runtime.subprocessor import run_task_in_subprocess
 
 
@@ -60,9 +57,7 @@ def _build_manager(registry_root: Path):
     return manager, docker_client
 
 
-def test_create_host_volumes_creates_unifs_dataloaders_and_blocks(
-    tmp_path, monkeypatch
-):
+def test_create_host_volumes_creates_unifs_and_blocks(tmp_path, monkeypatch):
     root = tmp_path / "host-volumes"
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
     manager, _ = _build_manager(tmp_path)
@@ -70,17 +65,18 @@ def test_create_host_volumes_creates_unifs_dataloaders_and_blocks(
     manager._create_host_volumes()
 
     resolved_root = root.resolve()
-    for directory in (resolved_root / "unifs", resolved_root / "dataloaders"):
-        assert directory.is_dir(), f"missing host volume dir {directory}"
-        # 0777: the root daemon and the unprivileged client must both write here.
-        assert stat.S_IMODE(directory.stat().st_mode) == 0o777
+    unifs = resolved_root / "unifs"
+    assert unifs.is_dir(), f"missing host volume dir {unifs}"
+    # 0777: the root daemon and the unprivileged client must both write here.
+    assert stat.S_IMODE(unifs.stat().st_mode) == 0o777
+    # Dataloader caches are owned by the rclone plugin itself (under
+    # /var/lib/docker-plugins/rclone), not by the SDK: nothing else is created.
+    assert list(resolved_root.iterdir()) == [unifs]
     # Block registry shard root is pre-created too (client-owned).
     assert (tmp_path / "blocks" / "blocks").is_dir()
 
 
-def test_start_daemon_passes_host_volumes_root_and_binds_dataloaders(
-    tmp_path, monkeypatch
-):
+def test_start_daemon_binds_unifs_and_registries(tmp_path, monkeypatch):
     root = tmp_path / "host-volumes"
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
     manager, docker_client = _build_manager(tmp_path)
@@ -91,14 +87,14 @@ def test_start_daemon_passes_host_volumes_root_and_binds_dataloaders(
     command = run_kwargs["command"]
     volumes = run_kwargs["volumes"]
 
-    resolved_root = root.resolve()
-    assert f"--host-volumes-root={resolved_root}" in command
     assert "--host-task-dir=" + str(tmp_path / "blocks") in command
+    # The daemon no longer takes a host-volumes-root flag: its only host
+    # directory below the root is the hardcoded unifs sandbox, and the rclone
+    # plugin manages its own cache.
+    assert not any(arg.startswith("--host-volumes-root=") for arg in command)
 
-    dataloaders_dir = str(resolved_root / "dataloaders")
-    unifs_dir = str(resolved_root / "unifs")
+    unifs_dir = str(root.resolve() / "unifs")
     # 1:1 bind mounts: the same string is the host source and the container target.
-    assert volumes[dataloaders_dir] == {"bind": dataloaders_dir, "mode": "rw"}
     assert volumes[unifs_dir] == {"bind": unifs_dir, "mode": "rw"}
     assert volumes["/var/run/docker.sock"] == {
         "bind": "/var/run/docker.sock",
@@ -108,27 +104,65 @@ def test_start_daemon_passes_host_volumes_root_and_binds_dataloaders(
         "bind": "/tmp/qall-secrets",
         "mode": "rw",
     }
+    # No dataloader cache bind: the rclone plugin owns its cache.
+    assert not any("dataloaders" in str(source) for source in volumes)
 
 
-def test_dataloader_volumes_dir_honours_env_and_resolves_symlinks(
-    tmp_path, monkeypatch
-):
+def test_start_daemon_uses_daemon_image_env_override(tmp_path, monkeypatch):
+    # Sandbox the host root like the other _start_daemon tests: starting a
+    # manager always tears down its unifs root (_cleanup_existing_container),
+    # which must never hit the real shared /tmp/qall of a concurrently
+    # running session daemon.
+    monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(tmp_path / "host-volumes"))
+    monkeypatch.setenv(
+        "QALL_DAEMON_IMAGE", "rg.fr-par.scw.cloud/qall-project/qall-daemon:v0.1.8"
+    )
+    manager, docker_client = _build_manager(tmp_path)
+
+    manager._start_daemon()
+
+    run_kwargs = docker_client.containers.run.call_args.kwargs
+    assert run_kwargs["image"] == "rg.fr-par.scw.cloud/qall-project/qall-daemon:v0.1.8"
+
+
+def test_unifs_dir_honours_env_and_resolves_symlinks(tmp_path, monkeypatch):
     real_root = tmp_path / "real-root"
     real_root.mkdir()
     symlink_root = tmp_path / "link-root"
     symlink_root.symlink_to(real_root, target_is_directory=True)
 
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(symlink_root))
-    assert dataloader_volumes_dir() == real_root.resolve() / "dataloaders"
+    manager, _ = _build_manager(tmp_path)
 
-    # An explicit root goes through the same canonicalisation.
-    assert dataloader_volumes_dir(symlink_root) == real_root.resolve() / "dataloaders"
+    # The bind source/target must be the canonicalised path (macOS: /tmp ->
+    # /private/tmp), never the symlink itself.
+    assert manager._DockerDaemonManager__unifs == real_root.resolve() / "unifs"
 
 
-def test_dataloader_volumes_dir_defaults_to_host_volumes_root(monkeypatch):
+def test_unifs_dir_defaults_to_host_volumes_root(tmp_path, monkeypatch):
     monkeypatch.delenv("QALL_HOST_VOLUMES_ROOT", raising=False)
+    manager, _ = _build_manager(tmp_path)
+
     assert (
-        dataloader_volumes_dir() == DEFAULT_HOST_VOLUMES_ROOT.resolve() / "dataloaders"
+        manager._DockerDaemonManager__unifs
+        == DEFAULT_HOST_VOLUMES_ROOT.resolve() / "unifs"
+    )
+
+
+def test_daemon_image_defaults_and_env_override(monkeypatch, tmp_path):
+    from qall.daemon import docker_manager
+
+    monkeypatch.delenv("QALL_DAEMON_IMAGE", raising=False)
+    _manager, _ = _build_manager(tmp_path)
+    assert _manager._DockerDaemonManager__image == docker_manager._DEFAULT_IMAGE
+
+    monkeypatch.setenv(
+        "QALL_DAEMON_IMAGE", "rg.fr-par.scw.cloud/qall-project/qall-daemon:v0.1.8"
+    )
+    overridden, _ = _build_manager(tmp_path)
+    assert (
+        overridden._DockerDaemonManager__image
+        == "rg.fr-par.scw.cloud/qall-project/qall-daemon:v0.1.8"
     )
 
 
@@ -138,19 +172,19 @@ def test_teardown_host_volumes_does_not_raise_on_permission_error(
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(tmp_path / "host-volumes"))
     manager, _ = _build_manager(tmp_path)
 
-    # The (root) daemon / rclone plugin own the sub-directories: an unprivileged
-    # rmtree can fail, and cleanup must stay best-effort.
+    # The (root) daemon owns the per-run sandbox sub-directories: an
+    # unprivileged rmtree can fail, and cleanup must stay best-effort.
     with patch(
         "qall.daemon.docker_manager.shutil.rmtree",
         side_effect=PermissionError("denied"),
     ) as rmtree:
         manager._teardown_host_volumes()
 
-    assert rmtree.call_count == 2  # unifs + dataloaders
+    assert rmtree.call_count == 1  # unifs only
     assert "Could not fully remove host volume directory" in caplog.text
 
 
-def test_teardown_host_volumes_removes_both_dirs(tmp_path, monkeypatch):
+def test_teardown_host_volumes_removes_unifs(tmp_path, monkeypatch):
     root = tmp_path / "host-volumes"
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
     manager, _ = _build_manager(tmp_path)
@@ -159,7 +193,6 @@ def test_teardown_host_volumes_removes_both_dirs(tmp_path, monkeypatch):
     manager._teardown_host_volumes()
 
     assert not (root.resolve() / "unifs").exists()
-    assert not (root.resolve() / "dataloaders").exists()
 
 
 def test_config_dataloader_no_longer_provisions_task_secrets():

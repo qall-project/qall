@@ -1,17 +1,3 @@
-# Copyright 2026 Scaleway
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     https://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 """
 Integration tests for dataloader v2: remote dataloaders are mounted by the
 daemon as real kernel filesystems through the ``rclone`` Docker volume plugin.
@@ -32,6 +18,7 @@ Requirements (the tests self-skip loudly when absent, and fail hard with
    ``qall-dataloader-tests``).
 """
 
+import io
 import os
 import socket
 import time
@@ -84,16 +71,40 @@ def _endpoint_reachable(endpoint: str, timeout: float = 1.0) -> bool:
         return False
 
 
-def _minio_s3():
-    """An s3fs filesystem pointed at the test MinIO, rooted at the test bucket."""
-    import fsspec
+def _minio_client():
+    """An official MinIO client pointed at the test MinIO endpoint."""
+    from minio import Minio
 
-    return fsspec.filesystem(
-        "s3",
-        key=MINIO_ACCESS_KEY,
-        secret=MINIO_SECRET_KEY,
-        client_kwargs={"endpoint_url": MINIO_ENDPOINT},
+    parsed = urlparse(MINIO_ENDPOINT)
+    endpoint = parsed.netloc or parsed.path
+    secure = parsed.scheme == "https"
+
+    return Minio(
+        endpoint,
+        access_key=MINIO_ACCESS_KEY,
+        secret_key=MINIO_SECRET_KEY,
+        secure=secure,
     )
+
+
+def _put_minio_object(object_name: str, payload: bytes) -> None:
+    """Upload raw bytes to the test bucket via the MinIO SDK."""
+    _minio_client().put_object(
+        MINIO_BUCKET,
+        object_name,
+        io.BytesIO(payload),
+        len(payload),
+    )
+
+
+def _get_minio_object(object_name: str) -> bytes:
+    """Download raw bytes from the test bucket and release the HTTP connection."""
+    response = _minio_client().get_object(MINIO_BUCKET, object_name)
+    try:
+        return response.read()
+    finally:
+        response.close()
+        response.release_conn()
 
 
 def _require_minio() -> None:
@@ -102,9 +113,9 @@ def _require_minio() -> None:
             f"MinIO is not reachable at {MINIO_ENDPOINT}; skipping dataloader e2e"
         )
     try:
-        fs = _minio_s3()
-        if not fs.exists(MINIO_BUCKET):
-            fs.mkdir(MINIO_BUCKET)
+        client = _minio_client()
+        if not client.bucket_exists(MINIO_BUCKET):
+            client.make_bucket(MINIO_BUCKET)
     except Exception as exc:  # pragma: no cover - depends on the environment
         pytest.skip(f"MinIO bucket {MINIO_BUCKET!r} is not usable: {exc}")
 
@@ -156,7 +167,7 @@ def test_remote_dataloader_roundtrip(daemon_stack):
     # The write went through the volume to the object storage (write-through VFS
     # cache), not just to a container-local directory.
     assert (
-        _minio_s3().cat(f"{MINIO_BUCKET}/dataloader-v2/hello.txt")
+        _get_minio_object("dataloader-v2/hello.txt")
         == b"hello from dataloader v2"
     )
 
@@ -168,15 +179,14 @@ def test_remote_dataloader_sees_client_written_object(daemon_stack):
     _require_minio()
     _require_host_support()
 
-    fs = _minio_s3()
-    seed = f"seed-{uuid.uuid4().hex}.txt"
-    with fs.open(f"{MINIO_BUCKET}/dataloader-v2/seed.txt", "wb") as f:
-        f.write(seed.encode())
+    seed = f"seed-{uuid.uuid4().hex}"
+    _put_minio_object("dataloader-v2/seed.txt", seed.encode("utf-8"))
 
     task_hash = daemon_stack.push_task(READ_SEED_SRC, "read_seed", entrypoint=True)
     output = daemon_stack.run(task_hash, dataloaders=_dataloader_entries(task_hash))
 
     assert output == seed
+    assert _get_minio_object("dataloader-v2/seed.txt").decode("utf-8") == output
 
 
 @pytest.mark.daemon
@@ -188,13 +198,18 @@ def test_dataloader_volumes_are_reaped_after_the_run(daemon_stack):
 
     docker = pytest.importorskip("docker").from_env()
 
+    seed = f"reap-seed-{uuid.uuid4().hex}"
+    _put_minio_object("dataloader-v2/seed.txt", seed.encode("utf-8"))
+
     task_hash = daemon_stack.push_task(READ_SEED_SRC, "read_seed", entrypoint=True)
     run_id = str(uuid.uuid4())
-    daemon_stack.run(
+    output = daemon_stack.run(
         task_hash,
         workflow_run_id=run_id,
         dataloaders=_dataloader_entries(task_hash),
     )
+
+    assert output == seed
 
     deadline = time.time() + 30
     while time.time() < deadline:

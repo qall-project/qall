@@ -50,7 +50,14 @@ class DaemonArtifactBackend(ArtifactBackend):
 
     def upload_artifact(self, task_run_id: str, artifact_bytes: bytes) -> str:
         with GrpcDaemonClient(url=self.__daemon_address, token=self.__token) as client:
-            artifact = client.create_artifact(task_run_id, artifact_bytes)
+            # Keyword call: the parameter order of create_artifact differs
+            # between qall-daemon-client versions (< 0.14 task_run_id first,
+            # >= 0.14 payload first), so a positional call would swap the
+            # pickled payload into the task_run_id field.
+            artifact = client.create_artifact(
+                task_run_id=task_run_id,
+                payload=artifact_bytes,
+            )
             return artifact.hash
 
 
