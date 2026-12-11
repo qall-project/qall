@@ -31,11 +31,14 @@ def main():
     raw_image = response.content
     b64_image = base64.b64encode(raw_image)
 
-    (base_path / "images" / "awesomeness.webp").write_bytes(raw_image)
+    img_path = base_path / "images" / "awesomeness.webp"
+    img_path.parent.mkdir(parents=True, exist_ok=True)
+
+    img_path.write_bytes(raw_image)
     print("An eternity later...")
 
     dataloaded_b64_image = base64.b64encode(
-        (base_path / "images" / "awesomeness.webp").read_bytes()
+        img_path.read_bytes()
     )
     assert (
         dataloaded_b64_image == b64_image

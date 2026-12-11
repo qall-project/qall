@@ -25,7 +25,8 @@ def write_img_array(arr: np.ndarray, filepath: Path):
 def download_images() -> list[str]:
 
     remote_path = Path("/bucket") / "SIDD"
-    local_path = Path("unifs") / "noisy_images"
+    local_path = Path("noisy_images")
+
     local_path.mkdir(exist_ok=True)
 
     extensions = (".jpeg", ".png", ".webp")
@@ -56,7 +57,7 @@ def process_images(images_files: list[str]) -> list[str]:
         f"Files found on unifs ({Path(images_files[0]).parent}) : {tuple(Path(images_files[0]).parent.glob("*"))}"
     )
 
-    processed_path = Path("unifs") / "processed_images"
+    processed_path = Path("processed_images")
     processed_path.mkdir(exist_ok=True)
 
     processed_images_files = list()

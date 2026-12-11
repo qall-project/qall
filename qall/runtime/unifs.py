@@ -16,7 +16,7 @@ import logging
 from pathlib import Path
 import shutil
 
-from qall.config.paths import TASK_RUNTIME_WORKDIR
+from qall.config.paths import TASK_RUNTIME_WORKDIR, host_volumes_root
 
 logger = logging.getLogger(__name__)
 
@@ -52,4 +52,71 @@ def cleanup_unifs() -> bool:
         elif item.is_dir():
             shutil.rmtree(item)  # Remove directories and their contents
     logger.info(f"Unifs ({UNIFIED_FS}) cleaned.")
+    return True
+
+
+def _is_safe_workflow_run_id(workflow_run_id: str) -> bool:
+    """Whether an id can safely be used as a single path component.
+
+    Mirrors ``validateWorkflowRunID`` in the daemon (``docker_runtime.go``):
+    empty ids, ``.``/``..``, path separators and control characters are
+    rejected so the run id cannot escape the shared unifs root.
+    """
+    if not workflow_run_id or workflow_run_id in (".", ".."):
+        return False
+    if "/" in workflow_run_id or "\\" in workflow_run_id:
+        return False
+    return not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in workflow_run_id)
+
+
+def cleanup_workflow_unifs(workflow_run_id: str) -> bool:
+    """
+    Remove the host directory backing one workflow run's shared filesystem.
+
+    Host-side counterpart of :func:`cleanup_unifs`. The daemon bind-mounts
+    ``<host_volumes_root>/unifs/<workflow_run_id>`` at ``/workdir`` in every task
+    container of the run, so this deletes only that run's subdirectory; the
+    shared ``unifs`` parent and other runs' subdirectories are left intact.
+
+    Best-effort by design: files created inside the container are root-owned, so
+    the in-container :func:`cleanup_unifs` empties the directory (as root) while
+    the workflow runs. Here we only unlink the (usually empty) run directory
+    from the client-owned, world-writable parent.
+    """
+    if not _is_safe_workflow_run_id(workflow_run_id):
+        logger.warning(
+            f"Refusing to clean up unifs for unsafe workflow run id {workflow_run_id!r}."
+        )
+        return False
+
+    unifs_root = host_volumes_root().resolve() / "unifs"
+    target = unifs_root / workflow_run_id
+
+    # Defense in depth: a validated id is a single path component, so the
+    # target must always be a direct child of the shared unifs root.
+    if target.parent != unifs_root:
+        logger.warning(
+            f"Refusing to clean up unifs path {target} outside {unifs_root}."
+        )
+        return False
+
+    if not unifs_root.is_dir():
+        logger.warning(
+            f"The shared unifs root '{unifs_root}' is not a directory or does not exist. Cleanup canceled."
+        )
+        return False
+
+    if target.is_symlink():
+        target.unlink()
+    elif target.exists():
+        shutil.rmtree(target, ignore_errors=True)
+    else:
+        logger.info(
+            f"No unifs directory to clean up for workflow run {workflow_run_id}."
+        )
+        return False
+
+    logger.info(
+        f"Unifs directory for workflow run {workflow_run_id} cleaned ({target})."
+    )
     return True

@@ -69,6 +69,76 @@ def test_artifact_show_hints_skips_hashless_and_empty_inputs():
     assert _artifact_show_hints(None) == ""
 
 
+def _run_local_workflow(tmp_path, run_task_kwargs):
+    """Run a minimal local workflow with every side effect mocked out."""
+    dag = SimpleNamespace(nodes=[], root_hash="root-hash")
+    profile = SimpleNamespace(provider="local")
+    local_config = MagicMock()
+    local_config.get_default_profile.return_value = profile
+
+    with (
+        patch("qall.core.workflow_run.WorkflowSpec"),
+        patch(
+            "qall.core.workflow_run.push_workflow_on_registry",
+            return_value=("workflow:latest", dag),
+        ),
+        patch(
+            "qall.core.workflow_run.get_provider_login_credentials",
+            return_value=None,
+        ),
+        patch("qall.core.workflow_run.config_exists", return_value=True),
+        patch(
+            "qall.core.workflow_run.get_local_configuration",
+            return_value=local_config,
+        ),
+        patch(
+            "qall.core.workflow_run.apply_resource_overrides",
+            side_effect=lambda profile, **_: profile,
+        ),
+        patch("qall.core.workflow_run.resolve_workflow_resources", return_value={}),
+        patch("qall.core.workflow_run._get_provider_workers", return_value=[]),
+        patch(
+            "qall.core.workflow_run.get_daemon_status",
+            return_value=SimpleNamespace(status=DaemonStatus.RUNNING),
+        ),
+        patch("qall.core.workflow_run.resolve_dataloaders_by_task", return_value=[]),
+        patch("qall.core.workflow_run.ensure_remote_dataloader_support"),
+        patch("qall.core.workflow_run.start_daemon") as m_start,
+        patch("qall.core.workflow_run.run_task", **run_task_kwargs) as m_run,
+        patch("qall.core.workflow_run.stop_daemon") as m_stop,
+        patch("qall.core.workflow_run.cleanup_workflow_unifs") as m_cleanup,
+    ):
+        result = create_workflow_run(
+            entrypoint=str(tmp_path / "workflow.py"),
+            local_only=True,
+            auto_start_daemon=True,
+        )
+
+    return result, m_run, m_cleanup, m_start, m_stop
+
+
+def test_local_run_cleans_only_its_workflow_run_unifs(tmp_path):
+    result, m_run, m_cleanup, m_start, m_stop = _run_local_workflow(
+        tmp_path, {"return_value": []}
+    )
+
+    assert result.status == WorkflowRunStatus.DONE
+    workflow_run_id = m_run.call_args.kwargs["workflow_run_id"]
+    # A shared, already-running daemon is reused: only this run is reaped.
+    m_cleanup.assert_called_once_with(workflow_run_id)
+    m_start.assert_not_called()
+    m_stop.assert_not_called()
+
+
+def test_local_run_cleans_unifs_when_a_task_fails(tmp_path):
+    result, m_run, m_cleanup, _, _ = _run_local_workflow(
+        tmp_path, {"side_effect": RuntimeError("boom")}
+    )
+
+    assert result.status == WorkflowRunStatus.ERROR
+    m_cleanup.assert_called_once_with(m_run.call_args.kwargs["workflow_run_id"])
+
+
 def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
     """A missing fuse/rclone must fail before any daemon is started.
 
@@ -117,6 +187,7 @@ def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
         patch("qall.core.workflow_run.start_daemon") as m_start,
         patch("qall.core.workflow_run.run_task") as m_run,
         patch("qall.core.workflow_run.stop_daemon") as m_stop,
+        patch("qall.core.workflow_run.cleanup_workflow_unifs") as m_cleanup,
     ):
         result = create_workflow_run(
             entrypoint=str(tmp_path / "workflow.py"),
@@ -128,4 +199,5 @@ def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
     m_preflight.assert_called_once()
     m_start.assert_not_called()
     m_run.assert_not_called()
+    m_cleanup.assert_not_called()
     m_stop.assert_not_called()

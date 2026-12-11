@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import logging
-import shutil
 import docker
 import os
 
@@ -128,7 +127,6 @@ class DockerDaemonManager(BaseDaemonManager):
             try:
                 self.__container.stop(timeout=5)
                 self.__container.remove()
-                self._teardown_host_volumes()
                 logger.info("Cleanup complete.")
             except APIError as e:
                 logger.warning(f"Failed to cleanly remove the container: {e}")
@@ -358,8 +356,10 @@ class DockerDaemonManager(BaseDaemonManager):
     def _create_host_volumes(self):
         # The unifs dir is created as the (unprivileged) client user, before
         # the root daemon container starts: the daemon must be able to create
-        # per-run children inside it, while cleanup after a run stays possible
-        # for the client (a root-owned parent would block that).
+        # per-run children inside it, while per-run cleanup stays possible for
+        # the client (a root-owned parent would block that). The shared root
+        # itself is never removed: only the finished run's child directory is
+        # (see cleanup_workflow_unifs).
         # The mode passed to mkdir() is masked by the process umask, so the
         # 0777 intent is enforced explicitly afterwards.
         for directory in (self.__unifs,):
@@ -369,7 +369,7 @@ class DockerDaemonManager(BaseDaemonManager):
             except OSError as e:
                 # A leftover root-owned dir from a previous daemon run cannot be
                 # chmodded by the unprivileged client; the root daemon can still
-                # use it, and it is recreated on the next successful teardown.
+                # use it, and it persists across daemon restarts by design.
                 logger.warning(f"Could not relax permissions on {directory}: {e}")
 
         # Pre-create the block registry shard root as the client user, before
@@ -381,18 +381,6 @@ class DockerDaemonManager(BaseDaemonManager):
         # MkdirAll becomes a no-op and client writes stay possible.
         blocks_dir = Path(self.__host_block_registry_path) / "blocks"
         blocks_dir.mkdir(parents=True, exist_ok=True)
-
-    def _teardown_host_volumes(self):
-        # Best-effort: the per-run sub-directories are created by the root
-        # daemon, so an unprivileged rmtree legitimately fails sometimes.
-        # Never let cleanup raise out of a stop().
-        for directory in (self.__unifs,):
-            try:
-                shutil.rmtree(directory, ignore_errors=True)
-            except OSError as e:
-                logger.warning(
-                    f"Could not fully remove host volume directory {directory}: {e}"
-                )
 
     def service_info(self) -> bool:
         """
@@ -420,5 +408,3 @@ class DockerDaemonManager(BaseDaemonManager):
             old_container.remove()
         except NotFound:
             pass
-
-        self._teardown_host_volumes()

@@ -30,6 +30,8 @@ import stat
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from docker.errors import NotFound
 
 import qall.config.dataloader as config_dataloader
@@ -37,6 +39,7 @@ import qall.runtime.dataloader as runtime_dataloader
 from qall.config.paths import DEFAULT_HOST_VOLUMES_ROOT
 from qall.daemon.docker_manager import DockerDaemonManager
 from qall.runtime.subprocessor import run_task_in_subprocess
+from qall.runtime.unifs import cleanup_workflow_unifs
 
 
 def _build_manager(registry_root: Path):
@@ -166,33 +169,74 @@ def test_daemon_image_defaults_and_env_override(monkeypatch, tmp_path):
     )
 
 
-def test_teardown_host_volumes_does_not_raise_on_permission_error(
-    tmp_path, monkeypatch, caplog
+def _make_run_dirs(root: Path, *names: str) -> Path:
+    """Create the shared unifs root and one sub-directory per workflow run."""
+    unifs = root.resolve() / "unifs"
+    unifs.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        run_dir = unifs / name
+        run_dir.mkdir()
+        (run_dir / "payload.bin").write_text("data")
+    return unifs
+
+
+def test_cleanup_workflow_unifs_removes_only_its_run_directory(tmp_path, monkeypatch):
+    root = tmp_path / "host-volumes"
+    monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
+    unifs = _make_run_dirs(root, "run-a", "run-b")
+
+    assert cleanup_workflow_unifs("run-a") is True
+
+    # Only the finished run is gone: the shared root and sibling runs survive.
+    assert not (unifs / "run-a").exists()
+    assert (unifs / "run-b" / "payload.bin").is_file()
+    assert unifs.is_dir()
+
+
+@pytest.mark.parametrize(
+    "unsafe_id",
+    ["", ".", "..", "a/b", "a\\b", "../escape", "a\nb", "a\tb"],
+)
+def test_cleanup_workflow_unifs_rejects_unsafe_run_ids(
+    tmp_path, monkeypatch, unsafe_id
 ):
-    monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(tmp_path / "host-volumes"))
-    manager, _ = _build_manager(tmp_path)
+    root = tmp_path / "host-volumes"
+    monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
+    unifs = _make_run_dirs(root, "run-a")
 
-    # The (root) daemon owns the per-run sandbox sub-directories: an
-    # unprivileged rmtree can fail, and cleanup must stay best-effort.
-    with patch(
-        "qall.daemon.docker_manager.shutil.rmtree",
-        side_effect=PermissionError("denied"),
-    ) as rmtree:
-        manager._teardown_host_volumes()
+    assert cleanup_workflow_unifs(unsafe_id) is False
 
-    assert rmtree.call_count == 1  # unifs only
-    assert "Could not fully remove host volume directory" in caplog.text
+    assert (unifs / "run-a" / "payload.bin").is_file()
 
 
-def test_teardown_host_volumes_removes_unifs(tmp_path, monkeypatch):
+def test_cleanup_workflow_unifs_is_a_noop_without_shared_root_or_run_dir(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "host-volumes"
+    monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
+
+    # Shared unifs root does not exist yet.
+    assert cleanup_workflow_unifs("run-a") is False
+
+    unifs = _make_run_dirs(root)
+    # Root exists, but this run never created a directory.
+    assert cleanup_workflow_unifs("run-a") is False
+    assert unifs.is_dir()
+
+
+def test_stop_daemon_preserves_the_shared_unifs_root(tmp_path, monkeypatch):
     root = tmp_path / "host-volumes"
     monkeypatch.setenv("QALL_HOST_VOLUMES_ROOT", str(root))
     manager, _ = _build_manager(tmp_path)
     manager._create_host_volumes()
+    unifs = _make_run_dirs(root, "run-a")
+    manager._DockerDaemonManager__container = MagicMock()
 
-    manager._teardown_host_volumes()
+    manager.stop()
 
-    assert not (root.resolve() / "unifs").exists()
+    # Stopping the daemon no longer wipes the shared root or other runs.
+    assert unifs.is_dir()
+    assert (unifs / "run-a" / "payload.bin").is_file()
 
 
 def test_config_dataloader_no_longer_provisions_task_secrets():

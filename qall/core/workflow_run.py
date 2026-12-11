@@ -26,7 +26,7 @@ from qall.object import (
     apply_resource_overrides,
     DaemonStatus,
 )
-from qall.runtime.unifs import cleanup_unifs
+from qall.runtime.unifs import cleanup_workflow_unifs
 from qall.specification.workflow import WorkflowSpec
 from qall.registry import BlockRegistry, RegistryCredentials
 from qall.provider import (
@@ -208,6 +208,10 @@ def create_workflow_run(
         workflow_run_id = str(uuid.uuid4())
         start = datetime.datetime.now()
         daemon_startup_attempted = False
+        # Only clean up the run's unifs directory once a task was actually
+        # submitted: failures before run_task (workflow push, dataloader
+        # pre-flight, daemon start) never created anything on the host.
+        run_started = False
         try:
             # Resolve the whole DAG's dataloader credentials and pre-flight the
             # host requirements *before* starting the daemon. A missing fuse /
@@ -234,6 +238,7 @@ def create_workflow_run(
                 )
 
             logger.info(f"Starting workflow run {workflow_run_id}")
+            run_started = True
             artifacts = run_task(
                 task_hash=dag.root_hash,
                 workflow_run_id=workflow_run_id,
@@ -277,6 +282,12 @@ def create_workflow_run(
                 finished_at=datetime.datetime.now(),
             )
         finally:
+            # Tear down only this run's shared filesystem sandbox
+            # (<host_volumes_root>/unifs/<workflow_run_id>): the shared unifs
+            # parent and other concurrent runs' directories must survive.
+            if run_started:
+                cleanup_workflow_unifs(workflow_run_id)
+
             if daemon_startup_attempted:
                 stop_daemon()
 

@@ -70,7 +70,7 @@ async def rand_fsio(dir: Path, timeout: int):
 
 @workflow()
 async def main():
-    BASE_DIR = Path(".") / "unifs"
+    BASE_DIR = Path(".")
     TIMEOUT = 180
 
     print(f"Launching task group on {BASE_DIR.absolute()}")
