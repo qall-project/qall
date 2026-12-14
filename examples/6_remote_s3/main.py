@@ -36,8 +36,10 @@ def download_images() -> list[str]:
         )
     )
 
-    files = tuple(remote_path.glob("*"))
     print(f"Files: {files}")
+
+    if not files:
+        raise RuntimeError("No files on dataloader scw_s3")
 
     images_files = list()
     for idx, file in enumerate(files):
