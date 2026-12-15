@@ -37,9 +37,7 @@ def main():
     img_path.write_bytes(raw_image)
     print("An eternity later...")
 
-    dataloaded_b64_image = base64.b64encode(
-        img_path.read_bytes()
-    )
+    dataloaded_b64_image = base64.b64encode(img_path.read_bytes())
     assert (
         dataloaded_b64_image == b64_image
     ), "The uploaded image is different than the original image."

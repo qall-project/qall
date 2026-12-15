@@ -166,10 +166,7 @@ def test_remote_dataloader_roundtrip(daemon_stack):
     assert output == "hello from dataloader v2"
     # The write went through the volume to the object storage (write-through VFS
     # cache), not just to a container-local directory.
-    assert (
-        _get_minio_object("dataloader-v2/hello.txt")
-        == b"hello from dataloader v2"
-    )
+    assert _get_minio_object("dataloader-v2/hello.txt") == b"hello from dataloader v2"
 
 
 @pytest.mark.daemon

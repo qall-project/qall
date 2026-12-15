@@ -124,7 +124,9 @@ def test_every_unreachable_dataloader_is_reported_at_once():
 def test_credentials_are_forwarded_to_the_probe():
     credentials = {"key": "access-key", "secret": "secret-key"}
 
-    with patch("qall.core.dataloader.describe_reachability") as m_probe:
+    with patch(
+        "qall.core.dataloader.describe_reachability", return_value=None
+    ) as m_probe:
         ensure_dataloaders_reachable([_entry("bucket", "s3://bucket", credentials)])
 
     assert m_probe.call_args.args == ("s3://bucket", credentials)
