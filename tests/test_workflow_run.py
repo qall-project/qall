@@ -22,7 +22,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from qall.core.workflow_run import _artifact_show_hints, create_workflow_run
-from qall.exceptions import DataloaderDependencyError
+from qall.exceptions import DataloaderDependencyError, DataloaderUnreachableError
 from qall.object import DaemonStatus, TaskDag, TaskMetadata, TaskNode, WorkflowRunStatus
 
 
@@ -69,7 +69,14 @@ def test_artifact_show_hints_skips_hashless_and_empty_inputs():
     assert _artifact_show_hints(None) == ""
 
 
-def _run_local_workflow(tmp_path, run_task_kwargs):
+def _run_local_workflow(
+    tmp_path,
+    run_task_kwargs,
+    daemon_running=True,
+    dataloaders=None,
+    reachable_side_effect=None,
+    **create_kwargs,
+):
     """Run a minimal local workflow with every side effect mocked out."""
     dag = SimpleNamespace(nodes=[], root_hash="root-hash")
     profile = SimpleNamespace(provider="local")
@@ -99,10 +106,19 @@ def _run_local_workflow(tmp_path, run_task_kwargs):
         patch("qall.core.workflow_run._get_provider_workers", return_value=[]),
         patch(
             "qall.core.workflow_run.get_daemon_status",
-            return_value=SimpleNamespace(status=DaemonStatus.RUNNING),
+            return_value=SimpleNamespace(
+                status=DaemonStatus.RUNNING if daemon_running else DaemonStatus.STOPPED
+            ),
         ),
-        patch("qall.core.workflow_run.resolve_dataloaders_by_task", return_value=[]),
+        patch(
+            "qall.core.workflow_run.resolve_dataloaders_by_task",
+            return_value=dataloaders or [],
+        ),
         patch("qall.core.workflow_run.ensure_remote_dataloader_support"),
+        patch(
+            "qall.core.workflow_run.ensure_dataloaders_reachable",
+            side_effect=reachable_side_effect,
+        ) as m_reachable,
         patch("qall.core.workflow_run.start_daemon") as m_start,
         patch("qall.core.workflow_run.run_task", **run_task_kwargs) as m_run,
         patch("qall.core.workflow_run.stop_daemon") as m_stop,
@@ -112,13 +128,14 @@ def _run_local_workflow(tmp_path, run_task_kwargs):
             entrypoint=str(tmp_path / "workflow.py"),
             local_only=True,
             auto_start_daemon=True,
+            **create_kwargs,
         )
 
-    return result, m_run, m_cleanup, m_start, m_stop
+    return result, m_run, m_cleanup, m_start, m_stop, m_reachable
 
 
 def test_local_run_cleans_only_its_workflow_run_unifs(tmp_path):
-    result, m_run, m_cleanup, m_start, m_stop = _run_local_workflow(
+    result, m_run, m_cleanup, m_start, m_stop, _ = _run_local_workflow(
         tmp_path, {"return_value": []}
     )
 
@@ -131,7 +148,7 @@ def test_local_run_cleans_only_its_workflow_run_unifs(tmp_path):
 
 
 def test_local_run_cleans_unifs_when_a_task_fails(tmp_path):
-    result, m_run, m_cleanup, _, _ = _run_local_workflow(
+    result, m_run, m_cleanup, _, _, _ = _run_local_workflow(
         tmp_path, {"side_effect": RuntimeError("boom")}
     )
 
@@ -184,6 +201,7 @@ def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
             "qall.core.workflow_run.ensure_remote_dataloader_support",
             side_effect=DataloaderDependencyError("fuse is missing"),
         ) as m_preflight,
+        patch("qall.core.workflow_run.ensure_dataloaders_reachable"),
         patch("qall.core.workflow_run.start_daemon") as m_start,
         patch("qall.core.workflow_run.run_task") as m_run,
         patch("qall.core.workflow_run.stop_daemon") as m_stop,
@@ -201,3 +219,31 @@ def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
     m_run.assert_not_called()
     m_cleanup.assert_not_called()
     m_stop.assert_not_called()
+
+
+def test_local_run_aborts_before_the_daemon_when_a_dataloader_is_unreachable(tmp_path):
+    """An unreachable dataloader fails the run before any container exists."""
+    result, m_run, m_cleanup, m_start, m_stop, m_reachable = _run_local_workflow(
+        tmp_path,
+        {"return_value": []},
+        daemon_running=False,
+        dataloaders=[{"name": "bucket", "src": "s3://bucket", "task_hash": "h"}],
+        reachable_side_effect=DataloaderUnreachableError("dataloader is unreachable"),
+    )
+
+    assert result.status == WorkflowRunStatus.ERROR
+    m_reachable.assert_called_once()
+    m_start.assert_not_called()
+    m_run.assert_not_called()
+    m_cleanup.assert_not_called()
+    m_stop.assert_not_called()
+
+
+def test_local_run_can_skip_the_dataloader_reachability_check(tmp_path):
+    result, m_run, _, _, _, m_reachable = _run_local_workflow(
+        tmp_path, {"return_value": []}, check_dataloaders=False
+    )
+
+    assert result.status == WorkflowRunStatus.DONE
+    m_reachable.assert_not_called()
+    m_run.assert_called_once()

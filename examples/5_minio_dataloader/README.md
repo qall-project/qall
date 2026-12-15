@@ -53,3 +53,8 @@
 
    The task downloads the image, writes it to
    MinIO, reads it back and asserts the round-trip is byte-identical.
+
+   Before starting anything, the run re-checks the dataloader (the same probe as
+   `qall dataloader validate`: list the prefix, then read one byte of an object
+   when there is one) and fails early on a wrong endpoint/credential or a denied
+   `GetObject`. `--skip-dataloader-check` bypasses it.

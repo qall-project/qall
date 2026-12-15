@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from qall.object import Dataloader, normalize_dst
+from qall.exceptions import DataloaderUnreachableError
 from qall.config.dataloader import (
     ensure_config,
     load_config,
@@ -28,7 +29,7 @@ from qall.config.dataloader import (
     obfuscate_creds,
     resolve_secrets,
 )
-from qall.runtime.dataloader import check_reachable
+from qall.runtime.dataloader import check_reachable, describe_reachability
 
 if TYPE_CHECKING:
     from qall.daemon.dependencies import DependencyReport
@@ -235,6 +236,58 @@ def validate_dataloader(name: str) -> bool:
     if dl is None:
         raise ValueError(f"No dataloader named {name!r} found.")
     return check_reachable(dl.src, resolve_secrets(dl))
+
+
+def ensure_dataloaders_reachable(dataloaders: Optional[list[dict]]) -> None:
+    """
+    Pre-flights the reachability of every dataloader referenced by a run,
+    *before* any container is started: the same probe as ``qall dataloader
+    validate`` (list the source root, then read one byte of an object when one
+    is available).
+
+    ``dataloaders`` is the flat ``[{task_hash, name, src, dst, credentials}]``
+    list produced by :func:`resolve_dataloaders_by_task`. Its credentials are
+    already resolved from the keyring, so nothing is re-read here and a name is
+    probed at most once, however many tasks reference it.
+
+    Raises :class:`DataloaderUnreachableError` listing *every* unreachable
+    dataloader, so they can all be fixed in one pass instead of one run at a
+    time. An empty (or missing) list is a no-op: workflows without dataloaders
+    pay no network round-trip.
+    """
+    # Deduplicate on the functional identifier: one probe per dataloader.
+    unique: dict[str, dict] = {}
+    for entry in dataloaders or []:
+        entry = entry or {}
+        key = str(entry.get("name") or entry.get("src") or "?")
+        unique.setdefault(key, entry)
+
+    if not unique:
+        return
+
+    logger.info(f"Checking dataloader reachability: {', '.join(sorted(unique))}")
+
+    failures: list[tuple[str, str, str]] = []
+    for name, entry in unique.items():
+        src = entry.get("src", "")
+        reason = describe_reachability(src, entry.get("credentials") or {})
+        if reason is not None:
+            failures.append((name, src, reason))
+
+    if not failures:
+        return
+
+    details = "\n".join(
+        f"  - {name!r} ({src}): {reason}" for name, src, reason in failures
+    )
+    raise DataloaderUnreachableError(
+        f"Dataloader pre-flight failed for {len(failures)} dataloader(s):\n{details}",
+        hint=(
+            "run `qall dataloader validate <name>` to retry and "
+            "`qall dataloader update <name>` to fix its source or credentials, "
+            "or skip this pre-flight with `qall run --skip-dataloader-check`."
+        ),
+    )
 
 
 ### Dataloader host dependencies (thin daemon-layer wrappers) ###

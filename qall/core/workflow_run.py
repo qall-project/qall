@@ -45,7 +45,10 @@ from qall.core.daemon import (
     apply_resource_assignments,
     ensure_remote_dataloader_support,
 )
-from qall.core.dataloader import resolve_dataloaders_by_task
+from qall.core.dataloader import (
+    ensure_dataloaders_reachable,
+    resolve_dataloaders_by_task,
+)
 from qall.core.config import init_config
 from qall.config import (
     get_local_configuration,
@@ -94,12 +97,16 @@ def create_workflow_run(
     allowed_qpus: Optional[list[str]] = None,
     allowed_cpus: Optional[list[str]] = None,
     allowed_gpus: Optional[list[str]] = None,
+    check_dataloaders: bool = True,
     **kwargs,
 ) -> WorkflowRun:
     """
     Launches the full Workflow execution lifecycle from the base file definition.
     Parses Workflow and Tasks -> Push to registry -> Provision resources according to the profile
     -> Starts the Workflow -> Execute the Workflow
+
+    ``check_dataloaders`` toggles the pre-run reachability pre-flight of the
+    workflow's dataloaders (see :func:`qall.core.dataloader.ensure_dataloaders_reachable`).
     """
 
     workflow_version = workflow_version or "latest"
@@ -222,6 +229,13 @@ def create_workflow_run(
             # own entries at /<dst> in its container.
             dataloaders = resolve_dataloaders_by_task(dag)
             ensure_remote_dataloader_support(dataloaders)
+
+            # Same idea one step further: probe every referenced dataloader
+            # (the `qall dataloader validate` check) so an unreachable source or
+            # a credential that may list but not read the data fails the run
+            # *here*, not in the middle of a task.
+            if check_dataloaders:
+                ensure_dataloaders_reachable(dataloaders)
 
             # Start a local daemon instance if we cannot reach a running one.
             if not daemon_is_already_running:

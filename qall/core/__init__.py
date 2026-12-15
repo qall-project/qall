@@ -40,6 +40,7 @@ from .dataloader import (
     get_dataloader,
     get_dataloaders_for_names,
     validate_dataloader,
+    ensure_dataloaders_reachable,
     check_dataloader_host_dependencies,
     setup_dataloader_host_dependencies,
     resolve_dataloader_specs,

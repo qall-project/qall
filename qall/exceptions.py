@@ -58,6 +58,15 @@ class DataloaderMountError(DataloaderError):
     """The daemon failed to create or mount a dataloader volume."""
 
 
+class DataloaderUnreachableError(DataloaderError):
+    """A dataloader source is not reachable with its credentials.
+
+    Raised by the pre-run pre-flight (and by the validation helpers), *before*
+    any container is started, so an unreachable source fails early instead of
+    crashing mid-workflow.
+    """
+
+
 # Daemon gRPC ``errdetails.ErrorInfo.Reason`` strings mapped to the exception the
 # SDK should raise. The daemon always reports a structured reason so the client
 # can branch on it instead of parsing an error message.
@@ -88,6 +97,7 @@ __all__ = [
     "DataloaderConfigError",
     "DataloaderDependencyError",
     "DataloaderMountError",
+    "DataloaderUnreachableError",
     "DATALOADER_ERROR_REASONS",
     "exception_for_reason",
 ]

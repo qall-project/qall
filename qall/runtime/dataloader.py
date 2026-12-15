@@ -23,8 +23,10 @@ No stdlib monkeypatching, no in-process bootstrap.
 This module therefore only answers the question a *client* can answer before
 anything is pushed: "is this source reachable with these credentials?" It is
 used by the `qall dataloader add/update/validate` commands (through
-:func:`qall.core.dataloader.validate_dataloader`). Nothing here is imported by
-the task container at runtime.
+:func:`qall.core.dataloader.validate_dataloader`) and by the pre-run pre-flight
+(:func:`qall.core.dataloader.ensure_dataloaders_reachable`), so a broken source
+fails before the daemon starts. Nothing here is imported by the task container
+at runtime.
 """
 
 from __future__ import annotations
@@ -64,16 +66,68 @@ def build_fs(src: str, secrets: Optional[dict] = None) -> fsspec.AbstractFileSys
     return fs
 
 
+# Upper bound of a failure reason embedded in an error message: a backend can
+# return a very verbose (multi-line) error, which must not wreck the CLI output.
+_MAX_REASON_LENGTH = 300
+
+
+def _probe_readable_object(fs: fsspec.AbstractFileSystem, entries: list[dict]) -> bool:
+    """
+    Proves *data-plane* access, not just listing: reads one byte of the first
+    object found at the root of ``fs``.
+
+    Listing alone is not enough. Object storages routinely answer a listing
+    (``ListObjectsV2``) while denying object reads (``GetObject`` -> 403), and
+    that denied read would only surface once a task tries to load the data --
+    i.e. in the middle of a workflow run. Reading a single byte turns it into a
+    pre-flight failure. A prefix holding no object yet (empty, or only
+    sub-directories at the first level) is left to the listing alone: there is
+    nothing to prove.
+
+    Returns True when a read was performed, False when there was nothing to read.
+    """
+    for entry in entries:
+        if entry.get("type") == "directory":
+            continue
+        try:
+            fs.cat_file(entry["name"], start=0, end=1)
+        except IsADirectoryError:
+            # Defensive: a backend that does not tag its entries must not turn
+            # a directory into a probe failure.
+            continue
+        return True
+
+    return False
+
+
+def describe_reachability(src: str, secrets: Optional[dict] = None) -> Optional[str]:
+    """
+    Returns ``None`` when ``src`` is reachable with ``secrets``, otherwise a
+    short one-line reason explaining the failure.
+
+    The probe lists the source root and, when an object is available there,
+    reads one byte of it, so credentials that may list but not read the data are
+    reported as unreachable. Never logs or returns credentials.
+    """
+    try:
+        fs = build_fs(src, secrets)
+        _probe_readable_object(fs, fs.ls("", detail=True))
+        logger.info(f"Dataloader source {src} is reachable.")
+        return None
+    except Exception as e:
+        reason = " ".join(str(e).split()) or e.__class__.__name__
+        if len(reason) > _MAX_REASON_LENGTH:
+            reason = reason[: _MAX_REASON_LENGTH - 3].rstrip() + "..."
+        logger.warning(f"Dataloader source {src} is not reachable: {reason}")
+        return reason
+
+
 def check_reachable(src: str, secrets: Optional[dict] = None) -> bool:
     """
     Validates that ``src`` is reachable with ``secrets`` (used at dataloader
     creation/validation time, from the client side). Never logs credentials.
+
+    Thin boolean wrapper around :func:`describe_reachability`, so this command
+    and the pre-run pre-flight share the very same probe.
     """
-    try:
-        fs = build_fs(src, secrets)
-        fs.ls("")
-        logger.info(f"Dataloader source {src} is reachable.")
-        return True
-    except Exception as e:
-        logger.warning(f"Dataloader source {src} is not reachable: {e}")
-        return False
+    return describe_reachability(src, secrets) is None

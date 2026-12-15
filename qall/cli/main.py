@@ -116,6 +116,11 @@ def run(
         "-g",
         help="Override allowed GPU from provided profile",
     ),
+    skip_dataloader_check: bool = typer.Option(
+        False,
+        "--skip-dataloader-check",
+        help="Skip the pre-run reachability check of the workflow's dataloaders.",
+    ),
 ):
     """Compile, delta-push, provision hardware and run an arbitrary hybrid workflow script instantly."""
     typer.echo(f"Initiating compilation run for: {entrypoint}")
@@ -131,6 +136,7 @@ def run(
         allowed_gpus=allowed_gpus,
         allowed_qpus=allowed_qpus,
         auto_start_daemon=True,
+        check_dataloaders=not skip_dataloader_check,
     )
     typer.echo(f"Workflow run ID: {run_obj.id}")
 
