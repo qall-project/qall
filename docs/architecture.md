@@ -72,7 +72,20 @@ and writes plain POSIX paths — no import hooks, no monkeypatching.
   each `(workflow_run_id, dataloader_name)` pair and mounts it into the task
   container. The volume is released when the last task of the run using it ends.
 - `file://` (and bare absolute) sources are not remote: the daemon bind-mounts
-  them read-only at the same path, with no host dependency.
+  them read-only at `/<dst>`, like remote dataloaders, with no host dependency.
+  Read-write local bind mounts are a potential follow-up, only once that
+  behaviour has been thoroughly tested (a local dataloader must never be able to
+  destroy host data).
+- **Pre-run pre-flight:** before the local daemon is started — and therefore
+  before any container exists — the client re-checks every dataloader referenced
+  by the workflow's tasks, using the same probe as `qall dataloader validate`
+  (`qall.runtime.dataloader.describe_reachability`): list the source root, then
+  read one byte of an object when one is available. The read matters: object
+  storages routinely allow `ListObjectsV2` while denying `GetObject`, which
+  would otherwise fail in the middle of a task. Each dataloader is probed once
+  (however many tasks reference it), an empty or directory-only prefix is only
+  listed, all failures are reported together as a `DataloaderUnreachableError`,
+  and `qall run --skip-dataloader-check` opts out.
 
 Host prerequisites (only for remote sources):
 
@@ -80,6 +93,7 @@ Host prerequisites (only for remote sources):
 |---|---|---|
 | `fuse3` (`/dev/fuse`, `fusermount3`) | rclone serves the volume through FUSE | On macOS it lives inside the Docker Desktop VM, nothing to install on the host |
 | `rclone` Docker volume plugin (alias `rclone`) | the volume driver | `docker plugin install rclone/docker-volume-rclone:<arch> --alias rclone --grant-all-permissions` |
+| plugin bind dirs `/var/lib/docker-plugins/rclone/{config,cache}` | the plugin bind-mounts these at install time; Docker never auto-creates them | `qall dataloader setup` creates them (plain `mkdir`, `sudo` fallback) before installing the plugin |
 
 `qall dataloader setup --check` reports their state and `qall dataloader setup`
 installs whatever is missing (never implicit: running a workflow only *checks*
@@ -90,12 +104,16 @@ re-checks at runtime and reports a structured `FailedPrecondition` error if the
 plugin disappeared, so a broken host never turns into a raw Docker panic or a
 hang.
 
-The daemon gets a host directory for this bookkeeping at
-`<HOST_VOLUMES_ROOT>/dataloaders` (`/tmp/qall/dataloaders` by default,
-`QALL_HOST_VOLUMES_ROOT` to override), bind-mounted 1:1 into the containerised
-daemon (`-host-volumes-root`). The daemon creates one sub-directory per
-`(workflow_run_id, dataloader_name)` there and uses it as the rclone VFS cache
-directory.
+The daemon hands each dataloader to the volume plugin in its config-less
+"split form" driver options: `type` (the rclone backend), `path` (bucket or
+container plus prefix) and one flat `<backend>-<option>` entry per parameter
+(`s3-access-key-id`, `s3-endpoint`, ...), plus VFS/mount options
+(`vfs-cache-mode=writes`, `allow-other=true`). There is no `remote` named
+section and no base64 config blob: the plugin manages its own VFS cache below
+`/var/lib/docker-plugins/rclone/cache` on the Docker engine's host. The
+credentials therefore appear in cleartext in `docker volume inspect` — i.e.
+visible to anyone with Docker socket access; volumes are per-run, short-lived
+and reaped with the run, so use scoped credentials accordingly.
 
 # Package hierarchy
 
