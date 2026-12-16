@@ -277,7 +277,7 @@ def daemon_run(
             artifact_registry=artifact_registry,
             timeout=timeout,
             backend=backend,
-            **_manager_kwargs(scope, unit_name, unit_dir), 
+            **_manager_kwargs(scope, unit_name, unit_dir),
         )
 
         if artifacts:

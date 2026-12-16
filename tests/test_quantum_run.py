@@ -23,8 +23,7 @@ from qall.specification.workflow import WorkflowSpec
 
 
 def test_quantum_sample_analyzer_qiskit_direct():
-    source = textwrap.dedent(
-        """
+    source = textwrap.dedent("""
         import qall
         from qiskit import QuantumCircuit
 
@@ -32,16 +31,14 @@ def test_quantum_sample_analyzer_qiskit_direct():
             qc = QuantumCircuit(2)
             res = qall.sample(qc, shots=100)
             return res
-        """
-    )
+        """)
     runs = _SampleAnalyzer(source).analyze()
 
     assert runs == [{"input_format": normalize_circuit_type("qiskit")}]
 
 
 def test_quantum_sample_analyzer_aliased_import_and_cirq():
-    source = textwrap.dedent(
-        """
+    source = textwrap.dedent("""
         from qall import sample as qsample
         import cirq
 
@@ -49,23 +46,20 @@ def test_quantum_sample_analyzer_aliased_import_and_cirq():
             circuit = cirq.Circuit()
             res = qsample(circuit, shots=50)
             return res
-        """
-    )
+        """)
     runs = _SampleAnalyzer(source).analyze()
 
     assert runs == [{"input_format": normalize_circuit_type("cirq")}]
 
 
 def test_quantum_sample_analyzer_typed_parameter():
-    source = textwrap.dedent(
-        """
+    source = textwrap.dedent("""
         import qall
         from qiskit import QuantumCircuit
 
         def execute(circuit_qc: QuantumCircuit):
             return qall.sample(circuit_qc, shots=10)
-        """
-    )
+        """)
     runs = _SampleAnalyzer(source).analyze()
 
     assert runs == [{"input_format": normalize_circuit_type("qiskit")}]
@@ -101,23 +95,19 @@ def test_quantum_sample_analyzer_rejects_unknown_or_unsupported_type(bad_source:
 
 
 def test_extract_quantum_samples_from_local_dependencies():
-    main_task_source = textwrap.dedent(
-        """
+    main_task_source = textwrap.dedent("""
         def my_task():
             return helper_quantum_executor()
-        """
-    )
+        """)
 
-    helper_source = textwrap.dedent(
-        """
+    helper_source = textwrap.dedent("""
         import qall
         from qiskit import QuantumCircuit
 
         def helper_quantum_executor():
             qc = QuantumCircuit(3)
             return qall.sample(qc, shots=200)
-        """
-    )
+        """)
 
     def dummy_func():
         pass
@@ -192,8 +182,7 @@ def test_quantum_sample_analyzer_diverse_typologies():
     Tests the AST analyzer on several supported qall.sample() call typologies:
     Qiskit, Cirq, and a CUDA-Q kernel.
     """
-    source = textwrap.dedent(
-        """
+    source = textwrap.dedent("""
         import cirq
         import cudaq
         import qall
@@ -219,8 +208,7 @@ def test_quantum_sample_analyzer_diverse_typologies():
             res3 = qall.sample(bell, shots=25)
 
             return res1, res2, res3
-        """
-    )
+        """)
 
     runs = _SampleAnalyzer(source).analyze()
 
@@ -241,9 +229,7 @@ def test_workflow_cudaq_kernel_compilation(tmp_path):
     inferred as 'cudaq' and bundled as source in local_dependencies.
     """
     wf_file = tmp_path / "cudaq_workflow.py"
-    wf_file.write_text(
-        textwrap.dedent(
-            """
+    wf_file.write_text(textwrap.dedent("""
             import cudaq
             import qall
 
@@ -258,9 +244,7 @@ def test_workflow_cudaq_kernel_compilation(tmp_path):
             def main():
                 result = qall.sample(bell, shots=100)
                 return {str(k): int(v) for k, v in result.items()}
-            """
-        )
-    )
+            """))
 
     wf_spec = WorkflowSpec(wf_file, "CudaqWorkflow")
     entry = wf_spec.tasks["main"]
@@ -277,9 +261,7 @@ def test_workflow_hybrid_file_compilation_and_graph(tmp_path):
     in 'do_quantum_stuff' are preserved after file parsing.
     """
     wf_file = tmp_path / "hybrid_workflow.py"
-    wf_file.write_text(
-        textwrap.dedent(
-            """
+    wf_file.write_text(textwrap.dedent("""
             import qall
             import qiskit
             import cirq
@@ -317,9 +299,7 @@ def test_workflow_hybrid_file_compilation_and_graph(tmp_path):
                 a = prepare(10)
                 b = do_quantum_stuff(a, 2)
                 return b
-            """
-        )
-    )
+            """))
 
     wf_spec = WorkflowSpec(wf_file, "HybridWorkflow")
 

@@ -43,8 +43,7 @@ class TestStaticRunAnalysis:
     """Validates static AST classification of external_runs vs quantum_runs."""
 
     def test_extracts_static_external_runs_without_polluting_quantum_runs(self):
-        source = textwrap.dedent(
-            """
+        source = textwrap.dedent("""
             import qall
             from qall import run as qrun
 
@@ -54,8 +53,7 @@ class TestStaticRunAnalysis:
                 b = qrun("bafyreib2externalhash", a, scale=2)
                 c = qall.run(target="postproc:v2", data=b)
                 return c
-        """
-        )
+        """)
         res = _RunAnalyzer(source, task_name="my_task").analyze()
 
         assert res == ["qaoa:v1", "bafyreib2externalhash", "postproc:v2"]
@@ -63,8 +61,7 @@ class TestStaticRunAnalysis:
     def test_extracts_external_runs_from_local_helper_functions(self, tmp_path: Path):
         wf_file = tmp_path / "helper_wf.py"
         wf_file.write_text(
-            textwrap.dedent(
-                """
+            textwrap.dedent("""
             import qall
 
             def call_sub(val):
@@ -73,8 +70,7 @@ class TestStaticRunAnalysis:
             @qall.workflow()
             def main():
                 return call_sub(10)
-        """
-            ),
+        """),
             encoding="utf-8",
         )
         spec = WorkflowSpec(wf_file)
