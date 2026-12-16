@@ -31,9 +31,8 @@ from qall.provider.qc.scaleway.utils import (
 
 
 @quantum_worker(
-    requirements=["cirq-scaleway"],
+    requirements=["cirq-scaleway", "ply"],
     input_format="cirq",
-    output_format="cirq",
     provider="scaleway",
 )
 class CirqScalewayQuantumWorker(QuantumWorker):
@@ -66,7 +65,7 @@ class CirqScalewayQuantumWorker(QuantumWorker):
         deduplication_id = get_session_dedup_from_context(context)
 
         if not deduplication_id:
-            deduplication_id = uuid4()
+            deduplication_id = str(uuid4())
             set_session_dedup_in_context(context, deduplication_id)
 
         session = device.create_session(
@@ -87,7 +86,7 @@ class CirqScalewayQuantumWorker(QuantumWorker):
 
         return True
 
-    def run(
+    def sample(
         self,
         program: Any,
         shots: int,
@@ -100,8 +99,12 @@ class CirqScalewayQuantumWorker(QuantumWorker):
             raise RuntimeError("no assigned session")
 
         result = self.__session.run(program, repetitions=shots)
+        result._params = None
 
         return result
+
+    def estimate(self, program, shots, context, **kwargs):
+        return super().estimate(program, shots, context, **kwargs)
 
     def close_context(
         self,

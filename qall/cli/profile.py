@@ -34,7 +34,7 @@ def config_init(
     ),
 ):
     """Initialize a default .qall.yml project layout file inside the current directory boundary."""
-    res = core.init_config(provider_name=provider, erase_exists=erase)
+    res = core.init_profile_config(provider_name=provider, erase_exists=erase)
 
     if res is None:
         typer.echo("Configuration file already exists. Use --erase to force overwrite.")

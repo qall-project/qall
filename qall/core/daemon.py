@@ -13,8 +13,10 @@
 # limitations under the License.
 import logging
 import os
+import uuid
+import cloudpickle
 
-from typing import Optional
+from typing import Optional, Union, Any
 from pathlib import Path
 
 import grpc
@@ -105,6 +107,34 @@ def ensure_remote_dataloader_support(dataloaders: Optional[list]) -> None:
     names = ", ".join(sorted({entry.get("name", "?") for entry in remote}))
     logger.info(f"Checking host dependencies for dataloader(s): {names}")
     ensure_dataloader_dependencies()
+def _resolve_input_artifact_hash(
+    client,
+    input_artifact: Optional[Union[str, dict, bytes, Artifact]] = None,
+) -> Optional[str]:
+    """
+    Resolves an input artifact (hash string, Artifact object, args/kwargs dict,
+    or raw serialized bytes) into a stored artifact hash in the daemon.
+    """
+    if input_artifact is None:
+        return None
+    if isinstance(input_artifact, str):
+        return input_artifact
+    if isinstance(input_artifact, Artifact):
+        return input_artifact.hash
+    if isinstance(input_artifact, dict):
+        payload = cloudpickle.dumps(input_artifact)
+        return client.create_artifact(
+            payload=payload,
+        ).hash
+    if isinstance(input_artifact, bytes):
+        return client.create_artifact(
+            payload=input_artifact,
+        ).hash
+
+    raise TypeError(
+        f"Unsupported input_artifact type '{type(input_artifact).__name__}'. "
+        "Expected str (hash), Artifact, dict, or bytes."
+    )
 
 
 def _format_task_failure(
@@ -136,6 +166,7 @@ def start_daemon(
     block_registry_path: Optional[str | Path] = None,
     artifact_registry_path: Optional[str | Path] = None,
     backend: Optional[str] = None,
+    follow_logs: bool = False,
     **manager_kwargs,
 ):
     """
@@ -207,19 +238,14 @@ def follow_daemon_logs(
 
 
 def apply_resource_assignments(
-    worker_definitions: Optional[list] = None,
-    resource_assignments: Optional[dict] = None,
+    resource_assignments: dict,
     backend: Optional[str] = None,
     **manager_kwargs,
 ):
     try:
         daemon_mgr = get_daemon_manager(backend=backend, **manager_kwargs)
 
-        if worker_definitions:
-            daemon_mgr.register_workers(worker_definitions)
-
-        if resource_assignments:
-            daemon_mgr.register_resource_assignments(resource_assignments)
+        daemon_mgr.register_resource_assignments(resource_assignments)
 
     except Exception as e:
         logger.error(f"Could not connect to local daemon.")
@@ -320,6 +346,52 @@ def get_daemon_status(
     except Exception as e:
         logger.error(f"Error while checking daemon status: {e}")
         return Daemon(status=DaemonStatus.ERROR)
+
+
+def push_artifact(
+    data: Any,
+    daemon_address: Optional[str] = None,
+    block_registry: Optional[str] = None,
+    artifact_registry: Optional[str] = None,
+    backend: Optional[str] = None,
+    task_run_id: Optional[str] = None,
+    **manager_kwargs,
+) -> str:
+    """
+    Push an artifact to the local daemon.
+    """
+    daemon_address = daemon_address or os.getenv(
+        "QALL_DAEMON_ADDRESS", "127.0.0.1:50053"
+    )
+    port = int(daemon_address.split(":")[-1])
+    is_local = daemon_address.startswith(("localhost", "127.0.0.1"))
+
+    if not is_local:
+        raise RuntimeError(
+            "Remote daemon execution is not supported yet. Please use a local daemon."
+        )
+
+    block_registry = block_registry or str(DEFAULT_BLOCK_REGISTRY_PATH)
+    artifact_registry = artifact_registry or str(DEFAULT_ARTIFACT_REGISTRY_PATH)
+
+    block_registry = Path(block_registry).resolve()
+    artifact_registry = Path(artifact_registry).resolve()
+
+    daemon_mgr = get_daemon_manager(
+        backend=backend,
+        grpc_port=port,
+        host_block_registry_path=str(block_registry),
+        host_artifact_registry_path=str(artifact_registry),
+        **manager_kwargs,
+    )
+    daemon_mgr.ensure_running()
+
+    with daemon_mgr.client as client:
+        artifact = client.create_artifact(
+            payload=cloudpickle.dumps(data), task_run_id=task_run_id
+        )
+
+        return artifact.hash
 
 
 def run_task(

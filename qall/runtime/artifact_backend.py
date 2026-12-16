@@ -45,7 +45,7 @@ class DaemonArtifactBackend(ArtifactBackend):
 
     def download_artifact(self, artifact_hash: str) -> bytes:
         with GrpcDaemonClient(url=self.__daemon_address, token=self.__token) as client:
-            response = client.download_artifact(artifact_hash)
+            response = client.download_artifact(artifact_hash=artifact_hash)
             return response
 
     def upload_artifact(self, task_run_id: str, artifact_bytes: bytes) -> str:

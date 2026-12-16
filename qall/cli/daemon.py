@@ -104,6 +104,12 @@ def daemon_start(
             block_registry_path=block_registry,
             artifact_registry_path=artifact_registry,
             backend=backend,
+            follow_logs=True,
+            **_manager_kwargs(scope, unit_name, unit_dir),
+        )
+        follow_daemon_logs(
+            port=port,
+            backend=backend,
             **_manager_kwargs(scope, unit_name, unit_dir),
         )
         follow_daemon_logs(
@@ -271,7 +277,7 @@ def daemon_run(
             artifact_registry=artifact_registry,
             timeout=timeout,
             backend=backend,
-            **_manager_kwargs(scope, unit_name, unit_dir),
+            **_manager_kwargs(scope, unit_name, unit_dir), 
         )
 
         if artifacts:

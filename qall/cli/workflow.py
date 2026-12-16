@@ -15,6 +15,13 @@ import typer
 
 import qall.core as core
 
+from qall.registry import BlockRegistry
+from qall.object import ExecutionMode
+
+from typing import Optional
+
+from .utils import pretty_artifact, pretty_workflow_build, pretty_workflow_plan
+
 workflow_cli = typer.Typer(
     name="workflow",
     help="Manage and control lifecycle workflows.",
@@ -22,29 +29,98 @@ workflow_cli = typer.Typer(
 )
 
 
-@workflow_cli.command("create")
-def workflow_create(
-    uri: str = typer.Argument(
-        ..., help="Target canonical URI string formatted as 'name:version'."
+@workflow_cli.command("build")
+def workflow_build(
+    entrypoint: str = typer.Argument(
+        ..., help="Path to the Python script containing tasks."
     ),
-    profile: str = typer.Argument(
-        ..., help="The resource profile name to apply to this orchestration model."
+    name: Optional[str] = typer.Option(
+        None,
+        "--name",
+        "-n",
+        help="Name of the workflow to declare. Script file name if not provided.",
+    ),
+    version: Optional[str] = typer.Option(
+        "latest", "--version", "-v", help="Version tag for the target build."
     ),
 ):
-    """Register or update a formal workflow definition inside the cloud provider control plane infrastructure."""
-    if ":" not in uri:
-        typer.echo(
-            "Error: URI must match the 'name:version' format constraint.", err=True
+    """Compile a workflow script into an IPLD DAG and push it to the registry."""
+    try:
+        tag, dag = core.build_workflow(
+            entrypoint=entrypoint,
+            workflow_name=name,
+            workflow_version=version,
+            local_only=True,
         )
+    except Exception as e:
+        typer.echo(f"Error: {e}", err=True)
         raise typer.Exit(code=1)
-    name, version = uri.split(":", 1)
 
-    wf = core.create_workflow(
-        workflow_name=name, workflow_version=version, profile=profile
-    )
-    typer.echo(
-        f"Workflow reference compiled on provider ecosystem. Endpoint: {wf.endpoint}"
-    )
+    typer.echo(pretty_workflow_build(tag, dag))
+
+
+@workflow_cli.command("plan")
+def workflow_plan(
+    workflow_tag: str = typer.Argument(
+        ..., help="Target workflow tag formatted as 'name:version' (or 'name')."
+    ),
+    profile: Optional[str] = typer.Option(
+        None, "--profile", "-p", help="Target configuration profile name."
+    ),
+    allowed_qpus: Optional[list[str]] = typer.Option(
+        None,
+        "--allowed-qpu",
+        "-q",
+        help="Override allowed QPU from provided profile.",
+    ),
+    allowed_cpus: Optional[list[str]] = typer.Option(
+        None,
+        "--allowed-cpu",
+        "-c",
+        help="Override allowed CPU from provided profile.",
+    ),
+    allowed_gpus: Optional[list[str]] = typer.Option(
+        None,
+        "--allowed-gpu",
+        "-g",
+        help="Override allowed GPU from provided profile.",
+    ),
+    local: bool = typer.Option(
+        True, "--local", "-l", help="Resolve classical tasks against local resources."
+    ),
+    clocal: bool = typer.Option(
+        True,
+        "--clocal",
+        "-l",
+        help="Resolve classical tasks against localhost and remote quantum resources by logged provider.",
+    ),
+):
+    """Resolve hardware and quantum worker assignments for a built workflow."""
+    try:
+        if local and clocal:
+            raise typer.BadParameter("Cannot combine CLI option --local and --clocal")
+
+        execution_mode = ExecutionMode.remote
+
+        if local:
+            execution_mode = ExecutionMode.local
+        elif clocal:
+            execution_mode = ExecutionMode.classical_local_quantum_remote
+
+        plan = core.plan_workflow(
+            workflow_tag=workflow_tag,
+            profile_name=profile,
+            allowed_cpus=allowed_cpus,
+            allowed_gpus=allowed_gpus,
+            allowed_qpus=allowed_qpus,
+            execution_mode=execution_mode,
+        )
+        dag = BlockRegistry(read_only=True).get_workflow_dag(plan.tag)
+    except Exception as e:
+        typer.echo(f"Error: {e}", err=True)
+        raise typer.Exit(code=1)
+
+    typer.echo(pretty_workflow_plan(plan, dag))
 
 
 @workflow_cli.command("info")
@@ -75,5 +151,11 @@ def workflow_run(
     )
 ):
     """Execute a pre-compiled workflow asset that has already been registered on the cloud platform."""
-    run_obj = core.run_workflow(workflow_id=workflow_id)
+    run_obj, artifacts = core.run_workflow(workflow_id=workflow_id)
     typer.echo(f"Workflow run triggered execution sequence. Run ID: {run_obj.id}")
+
+    # QoL: let the user launch `qall artifact show <hash>` to display the
+    # actual output(s), annotated with the entrypoint task that produced them.
+
+    if artifacts:
+        typer.echo(pretty_artifact(artifacts))

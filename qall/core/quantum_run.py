@@ -18,6 +18,7 @@ import logging
 from typing import Any
 
 from qall.provider.worker import QuantumWorkerManager
+from qall.provider.worker.context import QuantumContext
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +32,9 @@ def create_quantum_worker_manager(
     if __qw_manager:
         raise RuntimeError("QuantumWorkerManager has been already initialized.")
 
-    if worker_addresses and len(worker_addresses) > 0:
-        qw_manager = QuantumWorkerManager()
+    qw_manager = QuantumWorkerManager()
 
+    if worker_addresses and len(worker_addresses) > 0:
         for address in worker_addresses:
             qw_manager.register(address=address)
     else:
@@ -46,7 +47,7 @@ def create_quantum_worker_manager(
     return __qw_manager
 
 
-def create_quantum_run(
+def execute_quantum_sample(
     program: Any,
     shots: int,
     **kwargs,
@@ -55,7 +56,23 @@ def create_quantum_run(
     if __qw_manager is None:
         raise RuntimeError("QuantumWorkerManager has not been initialized.")
 
-    return __qw_manager.run(
+    return __qw_manager.sample(
+        program=program,
+        shots=shots,
+        **kwargs,
+    )
+
+
+def execute_quantum_estimation(
+    program: Any,
+    shots: int,
+    **kwargs,
+) -> Any:
+    global __qw_manager
+    if __qw_manager is None:
+        raise RuntimeError("QuantumWorkerManager has not been initialized.")
+
+    return __qw_manager.estimate(
         program=program,
         shots=shots,
         **kwargs,
@@ -73,3 +90,11 @@ def stop_quantum_worker_manager():
     __qw_manager.stop()
 
     __qw_manager = None
+
+
+def get_quantum_context() -> QuantumContext:
+    global __qw_manager
+    if __qw_manager is None:
+        raise RuntimeError("QuantumWorkerManager has not been initialized.")
+
+    return __qw_manager.context

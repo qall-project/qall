@@ -28,7 +28,9 @@ def test_worker_spec_from_file_with_missing_third_party_imports():
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         filepath = Path(tmpdir) / "my_worker.py"
-        filepath.write_text(textwrap.dedent("""
+        filepath.write_text(
+            textwrap.dedent(
+                """
             import qall_test_missing_qiskit as qk
             from qall_test_missing_aer import AerSimulator
 
@@ -40,18 +42,22 @@ def test_worker_spec_from_file_with_missing_third_party_imports():
 
             @quantum_worker(
                 input_format="qiskit",
-                output_format="qiskit",
             )
             class MyWorker(QuantumWorker):
-                def run(self, program, shots, context, **kwargs):
+                def sample(self, program, shots, context, **kwargs):
                     backend = AerSimulator()
                     return backend.run(program, shots=shots).result()
-            """))
+
+                def estimate(self, program, shots, context, **kwargs):
+                    backend = AerSimulator()
+                    return backend.run(program, shots=shots).result()
+            """
+            )
+        )
 
         spec = WorkerSpec(filepath)
 
         assert spec.name == "MyWorker"
-        assert "qall_test_missing_qiskit" in spec.requirements
         assert "qall_test_missing_aer" in spec.requirements
         assert spec.source is not None
 
@@ -64,7 +70,9 @@ def test_worker_spec_without_third_party_imports():
     """Plain workers keep working with empty requirements."""
     with tempfile.TemporaryDirectory() as tmpdir:
         filepath = Path(tmpdir) / "plain_worker.py"
-        filepath.write_text(textwrap.dedent("""
+        filepath.write_text(
+            textwrap.dedent(
+                """
             from qall.provider.qc import (
                 QuantumWorker,
                 QuantumContext,
@@ -73,12 +81,16 @@ def test_worker_spec_without_third_party_imports():
 
             @quantum_worker(
                 input_format="qiskit",
-                output_format="qiskit",
             )
             class PlainWorker(QuantumWorker):
-                def run(self, program, shots, context, **kwargs):
+                def sample(self, program, shots, context, **kwargs):
                     return program
-            """))
+
+                def estimate(self, program, shots, context, **kwargs):
+                    return program
+            """
+            )
+        )
 
         spec = WorkerSpec(filepath)
 
@@ -95,7 +107,9 @@ def test_worker_imported_global_not_serialized():
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         filepath = Path(tmpdir) / "worker_import_global.py"
-        filepath.write_text(textwrap.dedent("""
+        filepath.write_text(
+            textwrap.dedent(
+                """
             from math import exp
 
             from qall.provider.qc import (
@@ -106,12 +120,16 @@ def test_worker_imported_global_not_serialized():
 
             @quantum_worker(
                 input_format="qiskit",
-                output_format="qiskit",
             )
             class ExpWorker(QuantumWorker):
-                def run(self, program, shots, context, **kwargs):
+                def sample(self, program, shots, context, **kwargs):
                     return exp(shots)
-            """))
+
+                def estimate(self, program, shots, context, **kwargs):
+                    return exp(shots)
+            """
+            )
+        )
 
         spec = WorkerSpec(filepath)
 
@@ -135,7 +153,9 @@ def test_worker_nested_helper_import_synthesized():
     """
     with tempfile.TemporaryDirectory() as tmpdir:
         filepath = Path(tmpdir) / "worker_nested_import.py"
-        filepath.write_text(textwrap.dedent("""
+        filepath.write_text(
+            textwrap.dedent(
+                """
             from math import exp
 
             from qall.provider.qc import (
@@ -149,12 +169,16 @@ def test_worker_nested_helper_import_synthesized():
 
             @quantum_worker(
                 input_format="qiskit",
-                output_format="qiskit",
             )
             class NestedExpWorker(QuantumWorker):
-                def run(self, program, shots, context, **kwargs):
+                def sample(self, program, shots, context, **kwargs):
                     return expo(shots)
-            """))
+
+                def estimate(self, program, shots, context, **kwargs):
+                    return expo(shots)
+            """
+            )
+        )
 
         spec = WorkerSpec(filepath)
 

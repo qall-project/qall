@@ -14,6 +14,7 @@
 import grpc
 
 from typing import Any
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from retry import retry
 from qio.core import QuantumProgram, QuantumProgramResult, QuantumComputationParameters
@@ -26,6 +27,7 @@ from ..protobuf.qc_worker_api_v1 import (
 )
 
 from qall.interop.mapping import (
+    get_result_type_for_circuit,
     native_program_to_qio_program,
     qio_result_to_native_result,
 )
@@ -36,23 +38,36 @@ from ..context import QuantumContext
 def context_from_proto(
     proto: pb2.QuantumContext,
 ) -> QuantumContext:
+    config = (
+        MessageToDict(proto.configuration) if proto.HasField("configuration") else {}
+    )
+    meta = MessageToDict(proto.metadata) if proto.HasField("metadata") else {}
 
     return QuantumContext(
         resource=proto.resource,
-        configuration=dict(proto.configuration),
-        metadata=dict(proto.metadata),
+        configuration=config,
+        metadata=meta,
+        bin_metadata=dict(proto.bin_metadata),
     )
 
 
 def context_to_proto(
     context: QuantumContext,
 ) -> pb2.QuantumContext:
-
-    return pb2.QuantumContext(
-        resource=context.resource,
-        configuration=context.configuration,
-        metadata=context.metadata,
+    pb_context = pb2.QuantumContext(
+        resource=context.resource or "",
     )
+
+    if context.configuration:
+        ParseDict(context.configuration, pb_context.configuration)
+
+    if context.metadata:
+        ParseDict(context.metadata, pb_context.metadata)
+
+    if context.bin_metadata:
+        pb_context.bin_metadata.update(context.bin_metadata)
+
+    return pb_context
 
 
 class QuantumWorkerClient:
@@ -94,8 +109,46 @@ class QuantumWorkerClient:
 
         return context_from_proto(response)
 
-    @retry(delay=2, tries=10)
-    def run(
+    def sample(
+        self,
+        program: Any,
+        shots: int,
+        context: QuantumContext,
+        **kwargs,
+    ) -> tuple[Any, QuantumContext]:
+        proto_context = context_to_proto(context)
+
+        expected_result_format = get_result_type_for_circuit(program)
+
+        qio_program = native_program_to_qio_program(program)
+
+        qio_params = self._native_params_to_qio(shots=shots, **kwargs)
+
+        proto_program = self._serialize_program(qio_program)
+
+        proto_params = self._serialize_params(qio_params)
+
+        response = self._stub.Sample(
+            pb2.SampleRequest(
+                program=proto_program,
+                context=proto_context,
+                parameters=proto_params,
+            )
+        )
+
+        if response.HasField("error"):
+            raise RuntimeError(response.error.message)
+
+        deser_result = self._deserialize_result(response.result)
+
+        result = qio_result_to_native_result(deser_result, expected_result_format)
+
+        return (
+            result,
+            context_from_proto(response.context),
+        )
+
+    def estimate(
         self,
         program: Any,
         shots: int,
@@ -113,8 +166,8 @@ class QuantumWorkerClient:
 
         proto_params = self._serialize_params(qio_params)
 
-        response = self._stub.Run(
-            pb2.RunRequest(
+        response = self._stub.Estimate(
+            pb2.EstimateRequest(
                 program=proto_program,
                 context=proto_context,
                 parameters=proto_params,
@@ -158,8 +211,6 @@ class QuantumWorkerClient:
         self,
         proto: pb2.QuantumProgramResult,
     ) -> QuantumProgramResult:
-        print("deserialize result", proto)
-
         if proto.format == "qio":
             return QuantumProgramResult.from_json_str(proto.payload.decode("utf-8"))
         raise NotImplementedError

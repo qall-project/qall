@@ -1,0 +1,31 @@
+cirq_local_qc_worker:
+  provider: local
+  version: latest
+  hash: zdpuB35HKVwBKJwGG6s7hRqEjBZp72P9SHrM49f9B8SvQtoxC
+  input_formats:
+  - - cirq.Circuit
+qiskit_local_qc_worker:
+  provider: local
+  version: latest
+  hash: zdpuAxvrxMEB8LNyFsYonJtn6RtcdZSuixXk2t8EsR72uA9pN
+  input_formats:
+  - - qiskit.QuantumCircuit
+cudaq_local_qc_worker:
+  provider: local
+  version: latest
+  hash: zdpuB2DDKE6cggwFPnTzNjR7uWEXakGPRWoycNQzyg1gqoR78
+  input_formats:
+  - - cudaq.PyKernel
+pulser_local_qc_worker:
+  provider: local
+  version: latest
+  hash: zdpuAwM2UsgvGybbYxz1vbbdECuMH9dsKuwU9s5qCRq3mTBAL
+  input_formats:
+  - - pulser.Sequence
+perceval_local_qc_worker:
+  provider: local
+  version: latest
+  hash: zdpuAnFBMQ4gorG145u2GvoCsogDwbaFnpHjEwNi3ZkdVdPjN
+  input_formats:
+  - - perceval.Experiment
+    - perceval.Circuit

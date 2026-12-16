@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .local_config import LocalConfiguration
 from .dataloader import global_config_path, local_config_path
+from .profile_config import ProfileConfiguration
 
 _DEFAULT_CONFIG_FILENAME = ".qall.yml"
 
@@ -27,27 +28,33 @@ def get_global_configuration() -> LocalConfiguration:
     return LocalConfiguration.from_yaml_file(global_config_path())
 
 
-def create_default_configuration(provider_name: str) -> LocalConfiguration:
-    return LocalConfiguration.create_default_configuration(
+def get_profile_configuration() -> ProfileConfiguration:
+    return ProfileConfiguration.from_yaml_file(_DEFAULT_CONFIG_FILENAME)
+
+
+def create_default_profile_configuration(provider_name: str) -> ProfileConfiguration:
+    return ProfileConfiguration.create_default_configuration(
         filepath=_DEFAULT_CONFIG_FILENAME, provider_name=provider_name
     )
 
 
-def get_default_configuration(provider_name: str) -> LocalConfiguration:
-    return LocalConfiguration.create_default_configuration(
+def get_default_profile_configuration(provider_name: str) -> ProfileConfiguration:
+    return ProfileConfiguration.create_default_configuration(
         filepath=None, provider_name=provider_name
     )
 
 
-def create_configuration(config: str | LocalConfiguration) -> LocalConfiguration:
+def create_profile_configuration(
+    config: str | ProfileConfiguration,
+) -> ProfileConfiguration:
     if isinstance(config, str):
-        config = LocalConfiguration.from_yaml(config)
+        config = ProfileConfiguration.from_yaml(config)
 
     config.to_yaml_file(_DEFAULT_CONFIG_FILENAME)
 
     return config
 
 
-def config_exists() -> bool:
+def profile_configuration_exists() -> bool:
     path = Path(_DEFAULT_CONFIG_FILENAME)
     return path.exists()

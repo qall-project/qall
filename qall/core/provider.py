@@ -13,11 +13,22 @@
 # limitations under the License.
 from __future__ import annotations
 
-from qall.provider import get_provider_client_by_name, login, logout
-from qall.core.config import init_config
+from typing import Optional, Union
+
+from qall.object import ExecutionMode, Resource
+
+from qall.provider import (
+    get_provider_client_by_name,
+    get_provider_login_credentials,
+    get_logged_provider_name,
+    login,
+    logout,
+)
 
 
 def login_provider(provider_name: str, **kwargs) -> bool:
+    provider_name = provider_name.lower()
+
     provider_client = get_provider_client_by_name(provider_name)
 
     login_successful = provider_client.login(**kwargs)
@@ -30,3 +41,50 @@ def login_provider(provider_name: str, **kwargs) -> bool:
 
 def logout_provider() -> str:
     return logout()
+
+
+def list_resources(
+    provider_name: Optional[str] = None,
+    execution_mode: Union[ExecutionMode, str] = "remote",
+) -> list[Resource]:
+    provider_name = provider_name.lower()
+
+    if isinstance(execution_mode, str):
+        execution_mode = ExecutionMode(execution_mode)
+
+    available_resources = []
+
+    if execution_mode == ExecutionMode.local:
+        provider_client = get_provider_client_by_name("local")
+        available_resources.extend(provider_client.list_classical_resources())
+        available_resources.extend(provider_client.list_quantum_resources())
+    elif execution_mode == ExecutionMode.classical_local_quantum_remote:
+        local_provider_client = get_provider_client_by_name("local")
+
+        remote_provider_name = provider_name or get_logged_provider_name()
+        remote_provider_credentials = get_provider_login_credentials()
+        remote_provider_client = get_provider_client_by_name(remote_provider_name)
+
+        if not remote_provider_client.login(remote_provider_credentials.credentials):
+            raise RuntimeError(
+                f"Failed to authenticate against provider '{remote_provider_name}'."
+            )
+
+        available_resources.extend(local_provider_client.list_classical_resources())
+        available_resources.extend(remote_provider_client.list_quantum_resources())
+    elif execution_mode == ExecutionMode.remote and provider_name == "local":
+        raise RuntimeError(f"Cannot target local provider in remote execution mode.")
+    elif execution_mode == ExecutionMode.remote:
+        remote_provider_name = provider_name or get_logged_provider_name()
+        remote_provider_credentials = get_provider_login_credentials()
+        remote_provider_client = get_provider_client_by_name(remote_provider_name)
+
+        if not remote_provider_client.login(remote_provider_credentials.credentials):
+            raise RuntimeError(
+                f"Failed to authenticate against provider '{remote_provider_name}'."
+            )
+
+        available_resources.extend(remote_provider_client.list_classical_resources())
+        available_resources.extend(remote_provider_client.list_quantum_resources())
+
+    return available_resources

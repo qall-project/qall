@@ -23,6 +23,8 @@ from qall import (
     logger as qall_logger,
 )
 
+from qall.object import ExecutionMode
+
 from .artifact import artifact_cli
 from .provider import provider_cli
 from .registry import registry_cli
@@ -30,12 +32,12 @@ from .log import log_cli
 from .workflow import workflow_cli
 from .resource import resource_cli
 from .checkpoint import checkpoint_cli
-from .config import config_cli
+from .profile import config_cli
 from .daemon import daemon_cli
 from .task import task_cli
 from .worker import worker_cli
 from .dataloader import dataloader_cli
-from .utils import parse_extra_args
+from .utils import parse_cli_args, parse_extra_args, pretty_artifact
 
 cli = typer.Typer(
     name="qall",
@@ -72,13 +74,23 @@ def _setup_logging():
 _setup_logging()
 
 
-@cli.command("run")
+@cli.command(
+    "run",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": False},
+)
 def run(
+    ctx: typer.Context,
     entrypoint: str = typer.Argument(
         ..., help="Path to the Python script containing tasks."
     ),
     local: bool = typer.Option(
-        False, "--local", "-l", help="Wether to run locally or remotely"
+        False, "--local", "-l", help="Wether to run the workflow fully locally."
+    ),
+    clocal: bool = typer.Option(
+        False,
+        "--clocal",
+        "-cl",
+        help="Wether to run the classical tasks of the workflow locally.",
     ),
     input_artifact_hash: Optional[str] = typer.Option(
         None,
@@ -123,22 +135,46 @@ def run(
     ),
 ):
     """Compile, delta-push, provision hardware and run an arbitrary hybrid workflow script instantly."""
+
+    parsed_args, parsed_kwargs = parse_cli_args(ctx.args)
+
+    if (parsed_args or parsed_kwargs) and input_artifact_hash is not None:
+        raise typer.BadParameter(
+            "Cannot combine CLI arguments with --input-artifact-hash."
+        )
+
     typer.echo(f"Initiating compilation run for: {entrypoint}")
 
-    run_obj = core.create_workflow_run(
-        entrypoint=entrypoint,
+    if local and clocal:
+        raise typer.BadParameter("Cannot combine CLI options --local and --clocal")
+
+    execution_mode = ExecutionMode.remote
+
+    if local:
+        execution_mode = ExecutionMode.local
+    elif clocal:
+        execution_mode = ExecutionMode.classical_local_quantum_remote
+
+    _, artifacts = core.run(
+        entrypoint_file=entrypoint,
+        execution_mode=execution_mode,
+        allowed_qpus=allowed_qpus,
+        allowed_gpus=allowed_gpus,
+        allowed_cpus=allowed_cpus,
+        profile=profile,
         workflow_name=name,
         workflow_version=version,
-        profile_name=profile,
-        local_only=local,
-        input_artifact_hash=input_artifact_hash,
-        allowed_cpus=allowed_cpus,
-        allowed_gpus=allowed_gpus,
-        allowed_qpus=allowed_qpus,
-        auto_start_daemon=True,
         check_dataloaders=not skip_dataloader_check,
+        run_args=parsed_args,
+        run_kwargs=parsed_kwargs,
+        run_input_artifact_hash=input_artifact_hash,
     )
-    typer.echo(f"Workflow run ID: {run_obj.id}")
+
+    # QoL: let the user launch `qall artifact show <hash>` to display the
+    # actual output(s), annotated with the entrypoint task that produced them.
+
+    if artifacts:
+        typer.echo(pretty_artifact(artifacts))
 
 
 @cli.command("fix")
@@ -202,7 +238,7 @@ def login(
 
     try:
         if core.login_provider(provider_name=provider_name, credentials=creds):
-            core.init_config(
+            core.init_profile_config(
                 provider_name=provider_name,
                 erase_exists=False,
                 generate_default_config=True,

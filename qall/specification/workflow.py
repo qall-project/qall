@@ -21,7 +21,6 @@ import concurrent.futures
 
 import rustworkx as rx
 
-from matplotlib import pyplot as plt
 from pathlib import Path
 from rustworkx.visualization import mpl_draw
 from types import ModuleType
@@ -311,6 +310,8 @@ class WorkflowSpec:
         if self.graph is None:
             print("Graph is not constructed yet. Build the workflow first.")
             return
+
+        from matplotlib import pyplot as plt
 
         pos = rx.spring_layout(self.graph)
 

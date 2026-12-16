@@ -53,14 +53,18 @@ def run_task_in_subprocess(
         if worker_addresses:
             print("[Executor] Add quantum worker manager link...")
 
-            init_workers_code = textwrap.dedent(f"""
+            init_workers_code = textwrap.dedent(
+                f"""
                 from qall.core import create_quantum_worker_manager, stop_quantum_worker_manager
                 create_quantum_worker_manager({worker_addresses!r})
-                """)
+                """
+            )
 
-            stop_workers_code = textwrap.dedent(f"""
+            stop_workers_code = textwrap.dedent(
+                f"""
                 stop_quantum_worker_manager()
-                """)
+                """
+            )
         else:
             init_workers_code = ""
             stop_workers_code = "pass"

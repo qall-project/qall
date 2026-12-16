@@ -13,6 +13,7 @@
 # limitations under the License.
 from typing import Any
 
+from cirq import Circuit
 from qsimcirq import QSimSimulator
 
 from qall.provider.qc import (
@@ -25,12 +26,11 @@ from qall.provider.qc import (
 @quantum_worker(
     requirements=["cirq", "qsimcirq", "ply"],
     input_format="cirq",
-    output_format="cirq",
     provider="local",
 )
-class CirqLocalQuantumWorker(QuantumWorker):
+class QsimLocalQuantumWorker(QuantumWorker):
     """
-    Quantum worker executing Qiskit programs with Aer backend.
+    Quantum worker executing Qiskit programs with Qsim backend.
     """
 
     def __init__(
@@ -56,9 +56,9 @@ class CirqLocalQuantumWorker(QuantumWorker):
 
         return True
 
-    def run(
+    def sample(
         self,
-        program: Any,
+        program: Circuit,
         shots: int,
         context: QuantumContext,
         **kwargs,
@@ -67,6 +67,9 @@ class CirqLocalQuantumWorker(QuantumWorker):
         result._params = None
 
         return result
+
+    def estimate(self, program, shots, context, **kwargs):
+        return super().estimate(program, shots, context, **kwargs)
 
     def close_context(
         self,

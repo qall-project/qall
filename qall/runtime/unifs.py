@@ -13,7 +13,6 @@
 # limitations under the License.
 
 import logging
-from pathlib import Path
 import shutil
 
 from qall.config.paths import TASK_RUNTIME_WORKDIR, host_volumes_root

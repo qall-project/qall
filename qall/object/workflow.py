@@ -16,6 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from .resource import TaskResourceAssignment, ExecutionMode
+from .tag import Tag
+
 
 @dataclass(frozen=True)
 class Workflow:
@@ -36,3 +39,25 @@ class Workflow:
     registry: str
     allowed_resources: list[str]
     resource_allocation_strategy: str
+
+
+@dataclass(frozen=True)
+class WorkflowPlan:
+    task_assignments: dict[str, TaskResourceAssignment]
+    tag: Tag
+
+    @property
+    def execution_mode(self) -> ExecutionMode:
+        modes = {a.execution_mode for a in self.task_assignments.values()}
+        modes.discard(ExecutionMode.unknown)
+
+        if not modes:
+            return ExecutionMode.unknown
+
+        if ExecutionMode.remote in modes:
+            return ExecutionMode.remote
+
+        if ExecutionMode.classical_local_quantum_remote in modes:
+            return ExecutionMode.classical_local_quantum_remote
+
+        return ExecutionMode.local

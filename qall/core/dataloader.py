@@ -52,7 +52,9 @@ def add_dataloader(
 ) -> Dataloader:
     """Creates, validates and persists a new dataloader."""
     Dataloader.validate_name(name)
-    creds = dict(creds or {})
+    creds = creds or {}
+
+    print(creds)
 
     if not src:
         raise ValueError("dataloader 'src' is required.")

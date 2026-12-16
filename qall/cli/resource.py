@@ -13,7 +13,14 @@
 # limitations under the License.
 import typer
 
+from typing import Optional
+
 import qall.core as core
+
+from qall.object import ExecutionMode
+from qall.core.profile import resolve_active_profile
+
+from .utils import pretty_resources
 
 resource_cli = typer.Typer(
     name="resource",
@@ -23,6 +30,39 @@ resource_cli = typer.Typer(
 
 
 @resource_cli.command("ls")
-def resource_list():
+def resource_list(
+    profile: Optional[str] = typer.Option(
+        None, "--profile", "-p", help="Target configuration profile name."
+    ),
+    local: bool = typer.Option(
+        False, "--local", "-l", help="List local resources only."
+    ),
+    clocal: bool = typer.Option(
+        False,
+        "--clocal",
+        "-cl",
+        help="List classical local resources only and remote quantum resources.",
+    ),
+):
     """Poll the compute provider to list all accessible CPU, GPU, and physical/emulated QPU hardware."""
-    typer.echo("Polling cloud control plane for active available hardware...")
+    active_profile = resolve_active_profile(
+        profile_name=profile,
+    )
+    provider_name = "local" if local else active_profile.provider
+
+    if local and clocal:
+        raise typer.BadParameter("Cannot combine CLI options --local and --clocal")
+
+    execution_mode = ExecutionMode.remote
+
+    if local:
+        execution_mode = ExecutionMode.local
+    elif clocal:
+        execution_mode = ExecutionMode.classical_local_quantum_remote
+
+    resources = core.list_resources(
+        provider_name=provider_name,
+        execution_mode=execution_mode,
+    )
+
+    typer.echo(pretty_resources(resources))

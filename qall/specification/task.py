@@ -35,11 +35,16 @@ from pathlib import Path
 from typing import Literal, Callable, Any, ClassVar, Optional, Union
 
 from .imports import (
+    discover_file_global_imports,
     external_import_module_names,
     lenient_imports,
+    map_imports_to_packages,
     merge_requirements,
+    _STDLIB_NAMES,
 )
-from .quantum_run import extract_quantum_runs
+
+from .run_analyzer import extract_runs
+from .quantum_analyzer import extract_samples
 
 
 @dataclass_json
@@ -63,6 +68,7 @@ class TaskSpec:
     name: Optional[str] = None
     source: Optional[str] = None
     quantum_runs: list[dict[str, Any]] = field(default_factory=list)
+    external_runs: list[str] = field(default_factory=list)
     # Names of dataloaders (see `qall dataloader add`) bound as virtual
     # POSIX mount points when the task executes.
     dataloaders: list[str] = field(default_factory=list)
@@ -98,18 +104,44 @@ class TaskSpec:
                 synthesized=synthesized,
             )
             merge_synthesized_imports(self.imports, synthesized)
-            self.quantum_runs = extract_quantum_runs(
+
+            self.quantum_runs = extract_samples(
                 self.func,
                 self.source,
                 self.local_dependencies,
                 self.imports,
             )
+            self.external_runs = extract_runs(
+                self.func,
+                self.source,
+                self.local_dependencies,
+            )
 
             # Auto-populate requirements with the third-party packages
             # discovered for the workflow being compiled (if any).
-            if TaskSpec._discovered_requirements:
+            # if TaskSpec._discovered_requirements:
+            #     self.requirements = merge_requirements(
+            #         self.requirements, TaskSpec._discovered_requirements
+            #     )
+            src_file = inspect.getsourcefile(self.func)
+            global_modules = (
+                discover_file_global_imports(src_file)
+                if src_file and Path(src_file).exists()
+                else set()
+            )
+            used_modules = external_import_module_names(
+                self.imports.get("external_imports", [])
+            )
+            discovered_for_task = {
+                name
+                for name in (global_modules & used_modules)
+                if name not in _STDLIB_NAMES and name != "qall"
+            }
+
+            if discovered_for_task:
                 self.requirements = merge_requirements(
-                    self.requirements, TaskSpec._discovered_requirements
+                    self.requirements,
+                    map_imports_to_packages(discovered_for_task),
                 )
 
         # Deserialized from JSON
@@ -248,6 +280,7 @@ class TaskSpec:
             "source",
             "requirements",
             "quantum_runs",
+            "external_runs",
             "dataloaders",
         ]:
             if getattr(self, attr) != getattr(rhs, attr):
@@ -894,7 +927,7 @@ def _bundle_object(
         return
 
     # Never bundle the qall task library itself. Qall SDK callables (task,
-    # workflow, run, create_quantum_run, ...) are always available in the
+    # workflow, run, execute_quantum_sample, ...) are always available in the
     # target runtime, and shipping their bare function source - without the
     # module-level imports their signatures rely on (e.g. `from typing import
     # Optional`) - produces payloads that crash with NameError. This is the
@@ -1050,6 +1083,12 @@ def _bundle_local_dependencies(
     for name, obj in dependencies.items():
         if name in bundled:
             continue
+        if not isinstance(obj, (types.FunctionType, type, types.ModuleType, TaskSpec)):
+            # CUDA-Q Stub corner case handling
+            if kernel_src := _extract_cudaq_kernel_source(func, name):
+                bundled[name] = kernel_src
+                synthesized.add("import cudaq")
+                continue
         _bundle_object(name, obj, bundled, visited, bound_sources, synthesized)
 
     # Transport members of local modules accessed as `module.attr`.
@@ -1141,3 +1180,35 @@ def _inject_referenced_tasks(namespace: dict, task_map: dict[str, "TaskSpec"]) -
     for value in namespace.values():
         if isinstance(value, types.SimpleNamespace):
             _inject_referenced_tasks(vars(value), task_map)
+
+
+def _extract_cudaq_kernel_source(func: Callable, name: str) -> Optional[str]:
+    """
+    Extracts `@cudaq.kernel` function source from `func`'s defining file.
+
+    Corner case: Because `cudaq` is heavy and C++-backed, compiling a workflow locally
+    when `cudaq` is missing triggers `lenient_imports`. `lenient_imports` turns `bell`
+    into a `_StubProxy`. A stub proxy cannot be inspected normally, so it would just get
+    pickled. This fallback parses the AST of the file to grab the actual Python source code
+    of the `@cudaq.kernel` function, so it can be shipped and properly compiled on the
+    remote daemon.
+    """
+    try:
+        src_file = inspect.getsourcefile(func)
+        if not src_file or not Path(src_file).exists():
+            return None
+        tree = ast.parse(Path(src_file).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, TypeError):
+        return None
+
+    for node in tree.body:
+        if (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name == name
+        ):
+            for dec in node.decorator_list:
+                expr = dec.func if isinstance(dec, ast.Call) else dec
+                dec_name = ast.unparse(expr)
+                if dec_name == "kernel" or dec_name.endswith(".kernel"):
+                    return ast.unparse(node)
+    return None

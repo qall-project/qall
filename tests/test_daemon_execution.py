@@ -150,6 +150,107 @@ class TestSubtaskExecutor:
         assert isinstance(executor, DaemonSubtaskExecutor)
 
 
+# class TestExecutionMode:
+#     """Tests for execution mode configuration."""
+
+#     def test_execution_mode_enum(self):
+#         """Test ExecutionMode enum values."""
+#         assert ExecutionMode.LOCAL.value == "local"
+#         assert ExecutionMode.DAEMON.value == "daemon"
+
+#     def test_execution_mode_from_string(self):
+#         """Test creating ExecutionMode from string."""
+#         assert ExecutionMode("local") == ExecutionMode.LOCAL
+#         assert ExecutionMode("daemon") == ExecutionMode.DAEMON
+
+#     def test_execution_mode_invalid(self):
+#         """Test invalid execution mode raises error."""
+#         with pytest.raises(ValueError):
+#             ExecutionMode("invalid")
+
+
+# class TestDaemonIntegration:
+#     """
+#     Integration tests requiring a running daemon.
+
+#     These tests are marked to be skipped by default and can be run with:
+#     pytest -m daemon_integration
+#     """
+
+#     @pytest.fixture
+#     def daemon_address(self):
+#         return "localhost:50053"
+
+#     def test_daemon_connection(self, daemon_address):
+#         """Test connection to running daemon."""
+#         from qall_daemon_client import GrpcDaemonClient
+
+#         manager = DockerDaemonManager(
+#             grpc_port=daemon_address.split(":")[-1],
+#         )
+#         try:
+#             with manager as daemon:
+#                 with GrpcDaemonClient(url=daemon_address) as client:
+#                     info = client.get_service_info()
+#         except Exception as e:
+#             pytest.skip(f"Daemon not available: {e}")
+#         assert info.name == "qall-daemon"
+
+#     def test_daemon_task_execution(
+#         self, daemon_address, temp_store: tuple[LocalBlockstore, Path]
+#     ):
+#         """Test task execution via daemon."""
+#         from qall_daemon_client import GrpcDaemonClient, TaskRunStatus
+
+#         store, tmpdir = temp_store
+
+#         source_code = """
+# def multiply(x, y):
+#     return x * y
+# """
+#         task_hash, _ = _push_task(store, source_code, "multiply", entrypoint=True)
+
+#         manager = DockerDaemonManager(
+#             grpc_port=daemon_address.split(":")[-1],
+#             host_block_registry_path=str(tmpdir),
+#             host_artifact_registry_path=str(tmpdir / "artifacts"),
+#         )
+
+#         with manager as daemon:
+#             with GrpcDaemonClient(url=daemon_address) as client:
+
+#                 try:
+#                     client.get_service_info()
+#                 except Exception as e:
+#                     pytest.skip(f"Daemon not available: {e}")
+
+#                 input_data = cloudpickle.dumps({"args": (6, 7), "kwargs": {}})
+#                 artifact = client.create_artifact(
+#                     task_run_id="integration-input",
+#                     payload=input_data,
+#                 )
+
+#                 task_run = client.create_task_run(
+#                     task_hash=task_hash,
+#                     artifact_hash=artifact.hash,
+#                     workflow_run_id="integration-test-run",
+#                 )
+
+#                 completed = client.wait_for_task_run(
+#                     task_run_id=task_run.id,
+#                     timeout=60.0,
+#                 )
+
+#                 assert completed.status == TaskRunStatus.DONE
+
+#                 artifacts = client.list_artifacts(task_run_id=task_run.id)
+#                 assert len(artifacts) > 0
+
+#                 output_bytes = client.download_artifact(artifacts[-1].hash)
+#                 output_value = cloudpickle.loads(output_bytes)
+#                 assert output_value == 42
+
+
 class TestWorkflowWithSubtasks:
     """A pipeline of dependent tasks, each executed through the daemon."""
 

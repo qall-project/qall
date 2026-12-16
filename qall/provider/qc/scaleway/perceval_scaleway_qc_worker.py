@@ -31,9 +31,8 @@ from qall.provider.qc.scaleway.utils import (
 
 
 @quantum_worker(
-    requirements=["perceval-quandela"],
-    input_format="perceval",
-    output_format="perceval",
+    requirements=["perceval-quandela==1.3.1", "drawsvg>=2.4.0"],
+    input_format="perceval.Experiment",
     provider="scaleway",
 )
 class PercevalScalewayQuantumWorker(QuantumWorker):
@@ -58,7 +57,7 @@ class PercevalScalewayQuantumWorker(QuantumWorker):
         deduplication_id = get_session_dedup_from_context(context)
 
         if not deduplication_id:
-            deduplication_id = uuid4()
+            deduplication_id = str(uuid4())
             set_session_dedup_in_context(context, deduplication_id)
 
         max_duration = kwargs.get("max_duration", "59m")
@@ -88,21 +87,34 @@ class PercevalScalewayQuantumWorker(QuantumWorker):
 
         return True
 
-    def run(
+    def sample(
         self,
         program: Any,
         shots: int,
         context: QuantumContext,
         **kwargs,
     ) -> Any:
-        max_shots_per_call = kwargs.get("max_shots_per_call", 10_000)
+        max_shots_per_call = kwargs.get("max_shots_per_call", shots)
+        noise_model = kwargs.get("noise", None)
 
-        factory = pcvl.ExecutionFactory(
-            self.__backend, program, max_shots_per_call=max_shots_per_call
-        )
-        results = factory.samples(max_samples=shots)
+        try:
+            if noise_model is not None:
+                self.__backend.noise = noise_model
+
+            factory = pcvl.ExecutionFactory(
+                computer=self.__backend,
+                experiment=program,
+                max_shots_per_call=max_shots_per_call,
+            )
+
+            results = factory.samples(max_samples=shots)
+        finally:
+            self.__backend.noise = None
 
         return results
+
+    def estimate(self, program, shots, context, **kwargs):
+        return super().estimate(program, shots, context, **kwargs)
 
     def close_context(
         self,
