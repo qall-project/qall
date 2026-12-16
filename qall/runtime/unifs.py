@@ -15,6 +15,8 @@
 import logging
 import shutil
 
+from pathlib import Path
+
 from qall.config.paths import TASK_RUNTIME_WORKDIR, host_volumes_root
 
 logger = logging.getLogger(__name__)

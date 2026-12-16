@@ -136,7 +136,10 @@ def deploy_workflow(
         provider_credentials.provider
     )
     profile_config = (
-        get_profile_configuration() or create_default_profile_configuration()
+        get_profile_configuration()
+        or create_default_profile_configuration(
+            provider_name=provider_credentials.provider
+        )
     )
     profile = profile or profile_config.get_default_profile()
 

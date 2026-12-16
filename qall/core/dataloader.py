@@ -54,8 +54,6 @@ def add_dataloader(
     Dataloader.validate_name(name)
     creds = creds or {}
 
-    print(creds)
-
     if not src:
         raise ValueError("dataloader 'src' is required.")
     # The daemon mounts the normalised, relative form at "/<dst>". Store it so

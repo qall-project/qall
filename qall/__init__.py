@@ -92,7 +92,7 @@ def _configure_pyan_logging() -> None:
 
 _configure_pyan_logging()
 
-from qall.sdk import task, workflow, run
+from qall.sdk import task, workflow, run, sample, context
 from qall.exceptions import (
     QallError,
     DataloaderError,
@@ -106,6 +106,8 @@ __all__ = [
     "task",
     "workflow",
     "run",
+    "sample",
+    "context",
     "QallError",
     "DataloaderError",
     "DataloaderConfigError",

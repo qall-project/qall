@@ -13,47 +13,21 @@
 # limitations under the License.
 
 """
-Unit tests for the end-of-run QoL artifact hints in ``qall.core.workflow_run``:
-the ``-> `qall artifact show <hash>``` lines emitted after a successful local
-workflow run, annotated with the entrypoint task that produced the artifacts.
+Unit tests for the local workflow run lifecycle in ``qall.core.workflow_run``:
+the per-run unifs cleanup, the dataloader pre-flight ordering, the daemon
+auto-start/stop pairing, the end-of-run artifact hints, and the
+``qall.core.run`` -> ``create_workflow_run`` parameter forwarding.
 """
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from qall.core.workflow_run import create_workflow_run
+import pytest
+
+from qall.core.run import run as core_run
+from qall.core.workflow_run import _artifact_show_hints, create_workflow_run
 from qall.exceptions import DataloaderDependencyError, DataloaderUnreachableError
-from qall.object import DaemonStatus, TaskNode, WorkflowRunStatus
-from qall.object import TaskNode
-
-
-def _artifact_show_hints(artifacts) -> str:
-    """Copy-paste ``qall artifact show <hash>`` hints for each generated artifact.
-
-    Each hint lets the user launch the CLI command that deserializes and prints
-    the matching local artifact, optionally annotated with the producing task.
-    Artifacts without a usable content hash are skipped.
-    """
-    hints = ["To show an artifact, run the following command(s):"] if artifacts else []
-    for artifact in artifacts or []:
-        artifact_hash = getattr(artifact, "hash", None)
-        if not artifact_hash:
-            continue
-
-        hint = f"\n\t-> 'qall artifact show {artifact_hash}'"
-        hints.append(hint)
-
-    return "".join(hints)
-
-
-def _node(name: str) -> TaskNode:
-    """A TaskNode shaped like the ones BlockRegistry builds (dict metadata)."""
-    return TaskNode(
-        payload_hash=f"payload-{name}",
-        resources={},
-        children={},
-        metadata={"name": name},
-    )
+from qall.object import DaemonStatus, ExecutionMode, WorkflowRunStatus
 
 
 def test_artifact_show_hints_emit_runable_commands():
@@ -89,41 +63,36 @@ def test_artifact_show_hints_skips_hashless_and_empty_inputs():
     assert _artifact_show_hints(None) == ""
 
 
+def _local_plan(task_assignments=None):
+    """A resolved ``WorkflowPlan``-shaped object for a fully local run."""
+    return SimpleNamespace(
+        tag="workflow:latest",
+        task_assignments=task_assignments or {},
+        execution_mode=ExecutionMode.local,
+    )
+
+
 def _run_local_workflow(
-    tmp_path,
-    run_task_kwargs,
+    run_task_kwargs=None,
+    *,
     daemon_running=True,
+    auto_start_daemon=True,
     dataloaders=None,
+    preflight_side_effect=None,
     reachable_side_effect=None,
+    task_assignments=None,
     **create_kwargs,
 ):
     """Run a minimal local workflow with every side effect mocked out."""
     dag = SimpleNamespace(nodes=[], root_hash="root-hash")
-    profile = SimpleNamespace(provider="local")
-    local_config = MagicMock()
-    local_config.get_default_profile.return_value = profile
+    plan = _local_plan(task_assignments=task_assignments)
 
     with (
-        patch("qall.core.workflow_run.WorkflowSpec"),
-        patch(
-            "qall.core.workflow_run.push_workflow_on_registry",
-            return_value=("workflow:latest", dag),
-        ),
+        patch("qall.core.workflow_run.BlockRegistry") as m_registry_cls,
         patch(
             "qall.core.workflow_run.get_provider_login_credentials",
             return_value=None,
         ),
-        patch("qall.core.workflow_run.config_exists", return_value=True),
-        patch(
-            "qall.core.workflow_run.get_local_configuration",
-            return_value=local_config,
-        ),
-        patch(
-            "qall.core.workflow_run.apply_resource_overrides",
-            side_effect=lambda profile, **_: profile,
-        ),
-        patch("qall.core.workflow_run.resolve_workflow_resources", return_value={}),
-        patch("qall.core.workflow_run._get_provider_workers", return_value=[]),
         patch(
             "qall.core.workflow_run.get_daemon_status",
             return_value=SimpleNamespace(
@@ -134,136 +103,173 @@ def _run_local_workflow(
             "qall.core.workflow_run.resolve_dataloaders_by_task",
             return_value=dataloaders or [],
         ),
-        patch("qall.core.workflow_run.ensure_remote_dataloader_support"),
+        patch(
+            "qall.core.workflow_run.ensure_remote_dataloader_support",
+            side_effect=preflight_side_effect,
+        ) as m_preflight,
         patch(
             "qall.core.workflow_run.ensure_dataloaders_reachable",
             side_effect=reachable_side_effect,
         ) as m_reachable,
+        patch("qall.core.workflow_run.apply_resource_assignments") as m_assign,
         patch("qall.core.workflow_run.start_daemon") as m_start,
-        patch("qall.core.workflow_run.run_task", **run_task_kwargs) as m_run,
+        patch("qall.core.workflow_run.run_task", **(run_task_kwargs or {})) as m_run,
         patch("qall.core.workflow_run.stop_daemon") as m_stop,
         patch("qall.core.workflow_run.cleanup_workflow_unifs") as m_cleanup,
     ):
-        result = create_workflow_run(
-            entrypoint=str(tmp_path / "workflow.py"),
-            local_only=True,
-            auto_start_daemon=True,
+        m_registry_cls.return_value.get_workflow_dag.return_value = dag
+        result, artifacts = create_workflow_run(
+            workflow_plan=plan,
+            auto_start_daemon=auto_start_daemon,
             **create_kwargs,
         )
 
-    return result, m_run, m_cleanup, m_start, m_stop, m_reachable
-
-
-def test_local_run_cleans_only_its_workflow_run_unifs(tmp_path):
-    result, m_run, m_cleanup, m_start, m_stop, _ = _run_local_workflow(
-        tmp_path, {"return_value": []}
+    return SimpleNamespace(
+        result=result,
+        artifacts=artifacts,
+        plan=plan,
+        dag=dag,
+        registry=m_registry_cls,
+        run=m_run,
+        cleanup=m_cleanup,
+        start=m_start,
+        stop=m_stop,
+        preflight=m_preflight,
+        reachable=m_reachable,
+        assign=m_assign,
     )
 
-    assert result.status == WorkflowRunStatus.DONE
-    workflow_run_id = m_run.call_args.kwargs["workflow_run_id"]
+
+def test_local_run_cleans_only_its_workflow_run_unifs():
+    out = _run_local_workflow({"return_value": []})
+
+    assert out.result.status == WorkflowRunStatus.DONE
+    workflow_run_id = out.run.call_args.kwargs["workflow_run_id"]
     # A shared, already-running daemon is reused: only this run is reaped.
-    m_cleanup.assert_called_once_with(workflow_run_id)
-    m_start.assert_not_called()
-    m_stop.assert_not_called()
+    out.cleanup.assert_called_once_with(workflow_run_id)
+    out.start.assert_not_called()
+    out.stop.assert_not_called()
 
 
-def test_local_run_cleans_unifs_when_a_task_fails(tmp_path):
-    result, m_run, m_cleanup, _, _, _ = _run_local_workflow(
-        tmp_path, {"side_effect": RuntimeError("boom")}
-    )
+def test_local_run_cleans_unifs_when_a_task_fails():
+    out = _run_local_workflow({"side_effect": RuntimeError("boom")})
 
-    assert result.status == WorkflowRunStatus.ERROR
-    m_cleanup.assert_called_once_with(m_run.call_args.kwargs["workflow_run_id"])
+    assert out.result.status == WorkflowRunStatus.ERROR
+    out.cleanup.assert_called_once_with(out.run.call_args.kwargs["workflow_run_id"])
 
 
-def test_local_run_preflights_dataloaders_before_starting_the_daemon(tmp_path):
+def test_local_run_preflights_dataloaders_before_starting_the_daemon():
     """A missing fuse/rclone must fail before any daemon is started.
 
     Regression: the local auto-start path started the daemon (and then followed
     its logs forever) before the dataloader pre-flight, so the dependency error
     was never surfaced when the daemon was down.
     """
-    dag = SimpleNamespace(nodes=[], root_hash="root-hash")
-    profile = SimpleNamespace(provider="local")
-    local_config = MagicMock()
-    local_config.get_default_profile.return_value = profile
+    out = _run_local_workflow(
+        daemon_running=False,
+        dataloaders=[{"name": "bucket", "src": "s3://bucket", "task_hash": "h"}],
+        preflight_side_effect=DataloaderDependencyError("fuse is missing"),
+    )
 
-    with (
-        patch("qall.core.workflow_run.WorkflowSpec"),
-        patch(
-            "qall.core.workflow_run.push_workflow_on_registry",
-            return_value=("workflow:latest", dag),
-        ),
-        patch(
-            "qall.core.workflow_run.get_provider_login_credentials",
-            return_value=None,
-        ),
-        patch("qall.core.workflow_run.config_exists", return_value=True),
-        patch(
-            "qall.core.workflow_run.get_local_configuration",
-            return_value=local_config,
-        ),
-        patch(
-            "qall.core.workflow_run.apply_resource_overrides",
-            side_effect=lambda profile, **_: profile,
-        ),
-        patch("qall.core.workflow_run.resolve_workflow_resources", return_value={}),
-        patch("qall.core.workflow_run._get_provider_workers", return_value=[]),
-        patch(
-            "qall.core.workflow_run.get_daemon_status",
-            return_value=SimpleNamespace(status=DaemonStatus.STOPPED),
-        ),
-        patch(
-            "qall.core.workflow_run.resolve_dataloaders_by_task",
-            return_value=[{"name": "bucket", "src": "s3://bucket", "task_hash": "h"}],
-        ),
-        patch(
-            "qall.core.workflow_run.ensure_remote_dataloader_support",
-            side_effect=DataloaderDependencyError("fuse is missing"),
-        ) as m_preflight,
-        patch("qall.core.workflow_run.ensure_dataloaders_reachable"),
-        patch("qall.core.workflow_run.start_daemon") as m_start,
-        patch("qall.core.workflow_run.run_task") as m_run,
-        patch("qall.core.workflow_run.stop_daemon") as m_stop,
-        patch("qall.core.workflow_run.cleanup_workflow_unifs") as m_cleanup,
-    ):
-        result = create_workflow_run(
-            entrypoint=str(tmp_path / "workflow.py"),
-            local_only=True,
-            auto_start_daemon=True,
-        )
-
-    assert result.status == WorkflowRunStatus.ERROR
-    m_preflight.assert_called_once()
-    m_start.assert_not_called()
-    m_run.assert_not_called()
-    m_cleanup.assert_not_called()
-    m_stop.assert_not_called()
+    assert out.result.status == WorkflowRunStatus.ERROR
+    out.preflight.assert_called_once()
+    out.start.assert_not_called()
+    out.run.assert_not_called()
+    out.cleanup.assert_not_called()
+    out.stop.assert_not_called()
 
 
-def test_local_run_aborts_before_the_daemon_when_a_dataloader_is_unreachable(tmp_path):
+def test_local_run_aborts_before_the_daemon_when_a_dataloader_is_unreachable():
     """An unreachable dataloader fails the run before any container exists."""
-    result, m_run, m_cleanup, m_start, m_stop, m_reachable = _run_local_workflow(
-        tmp_path,
+    out = _run_local_workflow(
         {"return_value": []},
         daemon_running=False,
         dataloaders=[{"name": "bucket", "src": "s3://bucket", "task_hash": "h"}],
         reachable_side_effect=DataloaderUnreachableError("dataloader is unreachable"),
     )
 
-    assert result.status == WorkflowRunStatus.ERROR
-    m_reachable.assert_called_once()
-    m_start.assert_not_called()
-    m_run.assert_not_called()
-    m_cleanup.assert_not_called()
-    m_stop.assert_not_called()
+    assert out.result.status == WorkflowRunStatus.ERROR
+    out.reachable.assert_called_once()
+    out.start.assert_not_called()
+    out.run.assert_not_called()
+    out.cleanup.assert_not_called()
+    out.stop.assert_not_called()
 
 
-def test_local_run_can_skip_the_dataloader_reachability_check(tmp_path):
-    result, m_run, _, _, _, m_reachable = _run_local_workflow(
-        tmp_path, {"return_value": []}, check_dataloaders=False
+def test_local_run_can_skip_the_dataloader_reachability_check():
+    out = _run_local_workflow({"return_value": []}, check_dataloaders=False)
+
+    assert out.result.status == WorkflowRunStatus.DONE
+    out.reachable.assert_not_called()
+    out.run.assert_called_once()
+
+
+def test_local_run_starts_and_stops_the_daemon_it_started():
+    out = _run_local_workflow({"return_value": []}, daemon_running=False)
+
+    assert out.result.status == WorkflowRunStatus.DONE
+    out.start.assert_called_once()
+    out.stop.assert_called_once()
+    out.cleanup.assert_called_once_with(out.run.call_args.kwargs["workflow_run_id"])
+
+
+def test_local_run_requires_a_running_daemon_or_an_explicit_auto_start():
+    with pytest.raises(RuntimeError, match="No qall daemon running"):
+        _run_local_workflow(
+            {"return_value": []},
+            daemon_running=False,
+            auto_start_daemon=False,
+        )
+
+
+def test_local_run_forwards_input_hash_and_registers_assignments():
+    assignments = {"task-hash": SimpleNamespace()}
+
+    out = _run_local_workflow(
+        {"return_value": []},
+        task_assignments=assignments,
+        run_input_artifact_hash="abc123",
     )
 
-    assert result.status == WorkflowRunStatus.DONE
-    m_reachable.assert_not_called()
-    m_run.assert_called_once()
+    assert out.result.status == WorkflowRunStatus.DONE
+    # The DAG is pulled from the registry for the plan's tag.
+    out.registry.return_value.get_workflow_dag.assert_called_once_with(out.plan.tag)
+    # The plan's resolved assignments are pushed to the daemon.
+    out.assign.assert_called_once_with(resource_assignments=assignments)
+
+    run_kwargs = out.run.call_args.kwargs
+    assert run_kwargs["task_hash"] == out.dag.root_hash
+    assert run_kwargs["input_artifact_hash"] == "abc123"
+    assert run_kwargs["provider_credentials"] is None
+
+
+def test_core_run_forwards_check_dataloaders_and_input_hash(tmp_path):
+    entrypoint = tmp_path / "workflow.py"
+    entrypoint.write_text("")
+    plan = _local_plan()
+
+    with (
+        patch(
+            "qall.core.run.build_workflow",
+            return_value=("workflow:latest", SimpleNamespace()),
+        ),
+        patch("qall.core.run.plan_workflow", return_value=plan),
+        patch(
+            "qall.core.run.create_workflow_run",
+            return_value=(SimpleNamespace(id="run-1"), []),
+        ) as m_create,
+    ):
+        run_obj, artifacts = core_run(
+            entrypoint_file=str(entrypoint),
+            execution_mode="local",
+            check_dataloaders=False,
+            run_input_artifact_hash="input-hash",
+        )
+
+    assert run_obj.id == "run-1"
+    assert artifacts == []
+    create_kwargs = m_create.call_args.kwargs
+    assert create_kwargs["workflow_plan"] is plan
+    assert create_kwargs["run_input_artifact_hash"] == "input-hash"
+    assert create_kwargs["check_dataloaders"] is False
+    assert create_kwargs["auto_start_daemon"] is True

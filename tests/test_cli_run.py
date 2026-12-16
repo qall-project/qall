@@ -20,6 +20,7 @@ from unittest.mock import patch
 from typer.testing import CliRunner
 
 from qall.cli.main import cli
+from qall.object import ExecutionMode
 
 runner = CliRunner()
 
@@ -28,25 +29,30 @@ def _invoke(tmp_path, *extra_args):
     entrypoint = tmp_path / "workflow.py"
     entrypoint.write_text("")
 
-    fake_run = SimpleNamespace(id="run-1")
-    with patch(
-        "qall.cli.main.core.create_workflow_run", return_value=fake_run
-    ) as m_create:
+    fake_run = (SimpleNamespace(id="run-1"), [])
+    with patch("qall.cli.main.core.run", return_value=fake_run) as m_run:
         result = runner.invoke(cli, ["run", str(entrypoint), "--local", *extra_args])
 
-    return result, m_create
+    return result, m_run
 
 
 def test_run_checks_dataloaders_by_default(tmp_path):
-    result, m_create = _invoke(tmp_path)
+    result, m_run = _invoke(tmp_path)
 
     assert result.exit_code == 0, result.output
-    assert m_create.call_args.kwargs["check_dataloaders"] is True
+    assert m_run.call_args.kwargs["check_dataloaders"] is True
     assert "Workflow run ID: run-1" in result.output
 
 
 def test_run_skip_dataloader_check_flag_disables_the_preflight(tmp_path):
-    result, m_create = _invoke(tmp_path, "--skip-dataloader-check")
+    result, m_run = _invoke(tmp_path, "--skip-dataloader-check")
 
     assert result.exit_code == 0, result.output
-    assert m_create.call_args.kwargs["check_dataloaders"] is False
+    assert m_run.call_args.kwargs["check_dataloaders"] is False
+
+
+def test_run_forwards_the_local_execution_mode(tmp_path):
+    result, m_run = _invoke(tmp_path)
+
+    assert result.exit_code == 0, result.output
+    assert m_run.call_args.kwargs["execution_mode"] == ExecutionMode.local

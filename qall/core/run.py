@@ -37,6 +37,7 @@ def run(
     run_args: Optional[list] = None,
     run_kwargs: Optional[list] = None,
     run_input_artifact_hash: Optional[str] = None,
+    check_dataloaders: bool = True,
 ) -> tuple[WorkflowRun, list[Artifact]]:
     if isinstance(execution_mode, str):
         execution_mode = ExecutionMode(execution_mode)
@@ -86,6 +87,7 @@ def run(
         workflow_plan=workflow_plan,
         run_input_artifact_hash=run_input_artifact_hash,
         auto_start_daemon=True,
+        check_dataloaders=check_dataloaders,
     )
 
     return run_obj, artifacts

@@ -57,13 +57,13 @@ class ProfileConfiguration:
     @classmethod
     def from_yaml(cls, data: str) -> "ProfileConfiguration":
         """
-        Parses raw YAML string content into a LocalConfiguration object.
+        Parses raw YAML string content into a ProfileConfiguration object.
 
         Args:
             data: Raw string content from a .qall.yml configuration file.
 
         Returns:
-            LocalConfiguration: Parsed configuration instance with safe fallbacks.
+            ProfileConfiguration: Parsed configuration instance with safe fallbacks.
 
         Raises:
             ValueError: If the YAML content is invalid or does not deserialize into a dict.

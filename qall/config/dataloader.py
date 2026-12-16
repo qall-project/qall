@@ -23,7 +23,7 @@ from typing import Optional
 from qall.credential import set_token, get_token, delete_token
 from qall.object import Dataloader, DATALOADER_SCOPES
 
-from .local_config import LocalConfiguration
+from .profile_config import ProfileConfiguration
 from .paths import CONFIG_PATH, QALL_CONFIG_DIR
 
 logger = logging.getLogger(__name__)
@@ -175,7 +175,7 @@ def load_config(scope: str = "global") -> dict:
     path = config_path_for_scope(scope)
     if not path.exists():
         return {"dataloaders": {}}
-    cfg = LocalConfiguration.from_yaml_file(path)
+    cfg = ProfileConfiguration.from_yaml_file(path)
     data = cfg.to_dict()
     data.setdefault("dataloaders", {})
     return data
@@ -186,7 +186,7 @@ def save_config(data: dict, scope: str = "global") -> Path:
     scope = normalize_scope(scope)
     path = config_path_for_scope(scope)
     path.parent.mkdir(parents=True, exist_ok=True)
-    cfg = LocalConfiguration.from_dict(data)
+    cfg = ProfileConfiguration.from_dict(data)
     tmp = path.with_suffix(".tmp")
     cfg.to_yaml_file(tmp)
     tmp.replace(path)

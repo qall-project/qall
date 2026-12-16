@@ -14,8 +14,9 @@
 """
 Shared test fixtures.
 
-``daemon_stack`` (session-scoped): starts a single qall daemon (Docker) and
-exposes helpers to push tasks into its block registry and run them over gRPC.
+``daemon_stack`` (module-scoped): starts one qall daemon (Docker) per test module
+that executes tasks and exposes helpers to push tasks into its block registry
+and run them over gRPC.
 
 Task execution happens inside daemon-provisioned containers — the shared
 per-workflow-run filesystem is mounted at /workdir there — so task-executing
@@ -47,8 +48,8 @@ class DaemonStack:
     """
     One running qall daemon plus the shared block/artifact registries behind it.
 
-    Tasks are content-addressed, so a single session-wide registry is shared by
-    all daemon tests: each test pushes its own task blocks and runs them.
+    Tasks are content-addressed, so a single registry is shared by all daemon
+    tests of a module: each test pushes its own task blocks and runs them.
     """
 
     def __init__(self, manager: DockerDaemonManager, registry_dir: Path):
@@ -178,8 +179,15 @@ def _safe_rmtree(path: Path) -> None:
         pass
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def daemon_stack(request) -> DaemonStack:
+    # Module-scoped on purpose: the daemon is started with a throwaway registry
+    # below, and a daemon is a single host-wide resource (fixed qalld container
+    # name + gRPC port). Leaving it alive past this module would make every
+    # later test attach to a daemon that cannot see the blocks those tests push
+    # into the default registry (``~/.cache/qall/block-registry``), failing with
+    # "block not found". Stopping it here lets the next module start a daemon
+    # whose registry matches its own client helpers.
     registry_dir = Path(tempfile.mkdtemp(prefix="qall-daemon-session-"))
     LocalDatastore(registry_dir).close()
 

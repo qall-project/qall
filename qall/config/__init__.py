@@ -13,19 +13,18 @@
 # limitations under the License.
 from pathlib import Path
 
-from .local_config import LocalConfiguration
-from .dataloader import global_config_path, local_config_path
 from .profile_config import ProfileConfiguration
+from .dataloader import global_config_path, local_config_path
 
 _DEFAULT_CONFIG_FILENAME = ".qall.yml"
 
 
-def get_local_configuration() -> LocalConfiguration:
-    return LocalConfiguration.from_yaml_file(local_config_path())
+def get_local_configuration() -> ProfileConfiguration:
+    return ProfileConfiguration.from_yaml_file(local_config_path())
 
 
-def get_global_configuration() -> LocalConfiguration:
-    return LocalConfiguration.from_yaml_file(global_config_path())
+def get_global_configuration() -> ProfileConfiguration:
+    return ProfileConfiguration.from_yaml_file(global_config_path())
 
 
 def get_profile_configuration() -> ProfileConfiguration:

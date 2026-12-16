@@ -232,10 +232,6 @@ class DockerDaemonManager(BaseDaemonManager):
                     "bind": str(self.__unifs),
                     "mode": "rw",
                 },
-                str(self.__unifs): {
-                    "bind": "/tmp/qall/unifs",
-                    "mode": "rw",
-                },
             }
 
             # When QALL_DEV_DIR is set, mount the local qall SDK sources into

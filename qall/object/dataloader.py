@@ -71,7 +71,7 @@ DATALOADER_SCOPES = ("local", "global")
 class DataloaderEntry:
     """
     Value-only persisted representation of a dataloader inside a
-    ``LocalConfiguration`` (``profiles`` + ``dataloaders`` + ``version``).
+    ``ProfileConfiguration`` (``profiles`` + ``dataloaders`` + ``version``).
 
     Keeps the YAML clean: the entry lives under the ``dataloaders:`` map keyed
     by dataloader name, so the name itself is not duplicated inside the entry.

@@ -155,7 +155,7 @@ def run(
     elif clocal:
         execution_mode = ExecutionMode.classical_local_quantum_remote
 
-    _, artifacts = core.run(
+    run_obj, artifacts = core.run(
         entrypoint_file=entrypoint,
         execution_mode=execution_mode,
         allowed_qpus=allowed_qpus,
@@ -169,6 +169,7 @@ def run(
         run_kwargs=parsed_kwargs,
         run_input_artifact_hash=input_artifact_hash,
     )
+    typer.echo(f"Workflow run ID: {run_obj.id}")
 
     # QoL: let the user launch `qall artifact show <hash>` to display the
     # actual output(s), annotated with the entrypoint task that produced them.

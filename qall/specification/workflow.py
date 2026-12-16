@@ -45,7 +45,7 @@ class WorkflowSpec:
         # Register this instance inside Task context during static initialization phase
         TaskSpec.compilation(self)
 
-        f = None
+        temp_path: Path | None = None
         filepath = None
 
         try:
@@ -73,10 +73,20 @@ class WorkflowSpec:
                 self.name = name or filepath.stem
 
             elif isinstance(target, str) and not Path(target).exists():
-                # This is the case where we interpret an input string as source code itself and not a file path.
-                f = tempfile.TemporaryFile()
-                filepath = Path(f.name)
-                f.write(target.encode())
+                # The target may also be raw source code rather than a path:
+                # materialize it in a real temporary file (the call graph
+                # builder reads the file from disk) and delete it afterwards.
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    suffix=".py",
+                    prefix="qall_workflow_",
+                    encoding="utf-8",
+                    delete=False,
+                ) as f:
+                    f.write(target)
+                temp_path = Path(f.name)
+                filepath = temp_path
+                self.name = name or temp_path.stem
 
             else:
                 raise TypeError(
@@ -92,8 +102,11 @@ class WorkflowSpec:
                         self._entrypoint_task = registered_task
                         break
         finally:
-            if f:
-                f.close()
+            if temp_path is not None:
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
             TaskSpec.reset()
 
     @property

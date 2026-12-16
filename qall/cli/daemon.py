@@ -112,11 +112,6 @@ def daemon_start(
             backend=backend,
             **_manager_kwargs(scope, unit_name, unit_dir),
         )
-        follow_daemon_logs(
-            port=port,
-            backend=backend,
-            **_manager_kwargs(scope, unit_name, unit_dir),
-        )
     except KeyboardInterrupt:
         stop_daemon(port=port, **_manager_kwargs(scope, unit_name, unit_dir))
         typer.echo("Daemon stopped.")

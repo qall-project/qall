@@ -13,7 +13,6 @@
 # limitations under the License.
 import logging
 import os
-import uuid
 import cloudpickle
 
 from typing import Optional, Union, Any
@@ -468,72 +467,60 @@ def run_task(
         logger.info(f"Daemon ready at {daemon_address}")
 
     # Contact daemon to execute given task
-    try:
-        with daemon_mgr.client as client:
+    with daemon_mgr.client as client:
 
-            logger.info(f"Task hash: {task_hash}")
-            logger.info(f"Workflow run id: {workflow_run_id}")
-            logger.info(f"Input artifact hash: {input_artifact_hash}")
-            logger.info(f"Requesting daemon to execute task at {daemon_address}...")
+        logger.info(f"Task hash: {task_hash}")
+        logger.info(f"Workflow run id: {workflow_run_id}")
+        logger.info(f"Input artifact hash: {input_artifact_hash}")
+        logger.info(f"Requesting daemon to execute task at {daemon_address}...")
 
-            info = client.get_service_info()
-            logger.info(f"Connected to daemon: {info.name} {info.version}")
+        info = client.get_service_info()
+        logger.info(f"Connected to daemon: {info.name} {info.version}")
 
-            provider_credentials = (
-                provider_credentials or get_provider_login_credentials()
+        provider_credentials = provider_credentials or get_provider_login_credentials()
+
+        try:
+            task_run = client.create_task_run(
+                task_hash=task_hash,
+                workflow_run_id=workflow_run_id,
+                artifact_hash=input_artifact_hash,
+                provider_credentials=(
+                    provider_credentials.credentials if provider_credentials else None
+                ),
+                dataloaders=[DataloaderEntry(**entry) for entry in (dataloaders or [])],
+            )
+        except grpc.RpcError as e:
+            # Dataloader volume creation/mounting is the synchronous part of
+            # the request: surface the daemon's structured error as a clean,
+            # typed exception instead of a raw gRPC traceback.
+            if dataloaders and e.code() in (
+                grpc.StatusCode.FAILED_PRECONDITION,
+                grpc.StatusCode.UNAVAILABLE,
+                grpc.StatusCode.INTERNAL,
+            ):
+                raise _dataloader_error_from_rpc(e) from e
+            raise
+
+        logger.info(f"Task run created: {task_run.id}")
+        logger.info(f"Waiting for task completion with timeout {timeout}...")
+
+        task_run = client.wait_for_task_run(
+            task_run_id=task_run.id,
+            timeout=timeout,
+            poll_interval=5,
+        )
+
+        if task_run.status == TaskRunStatus.DONE:
+            return client.list_artifacts(task_run_id=task_run.id)
+        elif task_run.status == TaskRunStatus.ERROR:
+            stdout, stderr = daemon_mgr.task_logs(task_run.id)
+            logger.error(_format_task_failure(task_hash, task_run.id, stdout, stderr))
+            raise RuntimeError(f"Task failed with status: {task_run.status.name}")
+        else:
+            raise RuntimeError(
+                f"Task ended with unexpected status: {task_run.status.name}"
             )
 
-            try:
-                task_run = client.create_task_run(
-                    task_hash=task_hash,
-                    workflow_run_id=workflow_run_id,
-                    artifact_hash=input_artifact_hash,
-                    provider_credentials=(
-                        provider_credentials.credentials
-                        if provider_credentials
-                        else None
-                    ),
-                    dataloaders=[
-                        DataloaderEntry(**entry) for entry in (dataloaders or [])
-                    ],
-                )
-            except grpc.RpcError as e:
-                # Dataloader volume creation/mounting is the synchronous part of
-                # the request: surface the daemon's structured error as a clean,
-                # typed exception instead of a raw gRPC traceback.
-                if dataloaders and e.code() in (
-                    grpc.StatusCode.FAILED_PRECONDITION,
-                    grpc.StatusCode.UNAVAILABLE,
-                    grpc.StatusCode.INTERNAL,
-                ):
-                    raise _dataloader_error_from_rpc(e) from e
-                raise
-
-            logger.info(f"Task run created: {task_run.id}")
-            logger.info(f"Waiting for task completion with timeout {timeout}...")
-
-            task_run = client.wait_for_task_run(
-                task_run_id=task_run.id,
-                timeout=timeout,
-                poll_interval=5,
-            )
-
-            if task_run.status == TaskRunStatus.DONE:
-                return client.list_artifacts(task_run_id=task_run.id)
-            elif task_run.status == TaskRunStatus.ERROR:
-                stdout, stderr = daemon_mgr.task_logs(task_run.id)
-                logger.error(
-                    _format_task_failure(task_hash, task_run.id, stdout, stderr)
-                )
-                raise RuntimeError(f"Task failed with status: {task_run.status.name}")
-            else:
-                raise RuntimeError(
-                    f"Task ended with unexpected status: {task_run.status.name}"
-                )
-    finally:
-        # cleanup_dataloader_files(dataloader_files)
-        pass
-
-        # Intentionally leave the daemon running after the task: subsequent
-        # task runs reuse it, and only an explicit stop_daemon() /
-        # `qall daemon stop` stops it.
+    # Intentionally leave the daemon running after the task: subsequent
+    # task runs reuse it, and only an explicit stop_daemon() /
+    # `qall daemon stop` stops it.
