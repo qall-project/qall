@@ -25,15 +25,34 @@ from docker.models.containers import Container
 from qall.config.paths import (
     DEFAULT_BLOCK_REGISTRY_PATH,
     DEFAULT_ARTIFACT_REGISTRY_PATH,
+    host_volumes_root,
 )
 
 from .base_manager import BaseDaemonManager
 
 logger = logging.getLogger(__name__)
 
-# _DEFAULT_IMAGE = "scw/qall-daemon:latest"
-# _DEFAULT_IMAGE = "rg.fr-par.scw.cloud/qall-project/qall-daemon:v0.1.14"
-_DEFAULT_IMAGE = "rg.pl-waw.scw.cloud/qall-project/qall-daemon:v0.1.14"
+
+_DEFAULT_IMAGE = "rg.pl-waw.scw.cloud/qall-project/qall-daemon:v0.1.15"
+
+
+def daemon_image() -> str:
+    """
+    Image the Docker daemon manager runs.
+
+    Defaults to the locally built ``scw/qall-daemon:latest`` (production/CI
+    use ``rg.fr-par.scw.cloud/qall-project/qall-daemon:latest``) and can be
+    overridden per invocation with ``QALL_DAEMON_IMAGE`` instead of editing
+    this source file.
+    """
+    return os.environ.get("QALL_DAEMON_IMAGE", _DEFAULT_IMAGE)
+
+
+# In-container paths where the host block/artifact registries are bind-mounted.
+# The daemon reads its local block store / writes artifacts & its metadata DB
+# from these (flags `-block-registry-dir` / `-artifact-registry-dir`).
+_BLOCK_REGISTRY_MOUNT = "/block-registry"
+_ARTIFACT_REGISTRY_MOUNT = "/artifact-registry"
 
 
 class DockerDaemonManager(BaseDaemonManager):
@@ -51,17 +70,23 @@ class DockerDaemonManager(BaseDaemonManager):
     ):
         self.grpc_port = grpc_port
         self.http_port = http_port
-        self.__image = _DEFAULT_IMAGE
+        self.__image = daemon_image()
         self.__container_name = "qalld"
         self.__ports = {"50053/tcp": self.grpc_port, "8080/tcp": self.http_port}
         self.__local = local
         self.__host_block_registry_path = str(host_block_registry_path)
         self.__host_artifact_registry_path = str(host_artifact_registry_path)
 
+        # Ad-hoc host directory bind-mounted 1:1 into the daemon container.
+        # The root is canonicalised ONCE here: on macOS `/tmp` is a symlink to
+        # `/private/tmp`, and the very same string must be used as the bind
+        # source and the bind target so the host, the containerised daemon and
+        # the Docker engine all agree.
+        root = host_volumes_root().resolve()
+
         # Temporary fix to create the necessary unifs volume while the daemon is still dockerized.
-        # Remove those two line once the daemon is out of its container and can run its own unifs creation logic.
-        self.__unifs = Path("/tmp/qall/unifs")
-        self.__unifs.mkdir(mode=0o777, parents=True, exist_ok=True)
+        # Remove this line once the daemon is out of its container and can run its own unifs creation logic.
+        self.__unifs = root / "unifs"
 
         try:
             self.__docker_client = docker.from_env()
@@ -158,8 +183,13 @@ class DockerDaemonManager(BaseDaemonManager):
         try:
             command = [
                 f"--host-task-dir={self.__host_block_registry_path}",
-                "--block-registry-dir=/block-registry",
-                "--artifact-registry-dir=/artifact-registry",
+                # The daemon's own block/artifact stores must resolve to the
+                # mounted volumes *inside* the daemon container (this is the
+                # dockerized daemon). -host-task-dir stays the host path:
+                # docker resolves that bind source on the host when it spawns
+                # task containers via /var/run/docker.sock.
+                f"--block-registry-dir={_BLOCK_REGISTRY_MOUNT}",
+                f"--artifact-registry-dir={_ARTIFACT_REGISTRY_MOUNT}",
             ]
 
             if self.__local:
@@ -172,24 +202,21 @@ class DockerDaemonManager(BaseDaemonManager):
                 )
                 return
 
-            # Ensure the dataloaders secrets dir is owned by the current
-            # (client) user BEFORE the daemon starts. It is a top-level /tmp
-            # path, deliberately separate from the daemon's root-owned token dir
-            # (/tmp/qall-secrets), so the client always retains write
-            # access to provision per-task secrets files. The daemon container
-            # mounts it (so its os.Stat guard sees the directory) but never
-            # creates or owns it.
-            os.makedirs("/tmp/qall-dataloaders", mode=0o700, exist_ok=True)
+            # Pre-create the host dirs the (root) daemon container needs but
+            # must not own: the shared per-workflow-run filesystem (unifs) and
+            # the block registry shard root, so client-side pushes stay
+            # possible after the daemon starts.
+            self._create_host_volumes()
 
             dev_dir = os.environ.get("QALL_DEV_DIR")
 
             volumes = {
                 self.__host_block_registry_path: {
-                    "bind": "/block-registry",
+                    "bind": _BLOCK_REGISTRY_MOUNT,
                     "mode": "rw",
                 },
                 self.__host_artifact_registry_path: {
-                    "bind": "/artifact-registry",
+                    "bind": _ARTIFACT_REGISTRY_MOUNT,
                     "mode": "rw",
                 },
                 "/var/run/docker.sock": {
@@ -200,12 +227,8 @@ class DockerDaemonManager(BaseDaemonManager):
                     "bind": "/tmp/qall-secrets",
                     "mode": "rw",
                 },
-                "/tmp/qall-dataloaders": {
-                    "bind": "/tmp/qall-dataloaders",
-                    "mode": "rw",
-                },
                 str(self.__unifs): {
-                    "bind": "/tmp/qall/unifs",
+                    "bind": str(self.__unifs),
                     "mode": "rw",
                 },
             }
@@ -258,6 +281,72 @@ class DockerDaemonManager(BaseDaemonManager):
                 raise RuntimeError(
                     f"Failed to pull image {self.__image}. Check your connection or the image name. Details: {e}"
                 )
+
+    # def _wait_for_health(self, timeout: int = 30, interval: float = 0.5):
+    #     """
+    #     Check the status of the daemon server until it is up and running.
+    #     """
+    #     logger.info(f"Waiting for daemon availability on port {self.__grpc_port}...")
+    #     start_time = time.time()
+
+    #     while time.time() - start_time < timeout:
+    #         with self.client as client:
+    #             try:
+    #                 info = client.get_service_info()
+    #                 if info:
+    #                     logger.info("Qall daemon gRPC is ready.")
+    #                     return True
+    #             except:
+    #                 pass
+
+    #         time.sleep(interval)
+
+    #     raise TimeoutError("The Qall daemon did not respond within the allocated time.")
+
+    def _create_host_volumes(self):
+        # The unifs dir is created as the (unprivileged) client user, before
+        # the root daemon container starts: the daemon must be able to create
+        # per-run children inside it, while per-run cleanup stays possible for
+        # the client (a root-owned parent would block that). The shared root
+        # itself is never removed: only the finished run's child directory is
+        # (see cleanup_workflow_unifs).
+        # The mode passed to mkdir() is masked by the process umask, so the
+        # 0777 intent is enforced explicitly afterwards.
+        for directory in (self.__unifs,):
+            directory.mkdir(mode=0o777, parents=True, exist_ok=True)
+            try:
+                os.chmod(directory, 0o777)
+            except OSError as e:
+                # A leftover root-owned dir from a previous daemon run cannot be
+                # chmodded by the unprivileged client; the root daemon can still
+                # use it, and it persists across daemon restarts by design.
+                logger.warning(f"Could not relax permissions on {directory}: {e}")
+
+        # Pre-create the block registry shard root as the client user, before
+        # the (root) daemon container starts. The daemon's blockstore calls
+        # os.MkdirAll(<root>/blocks) on startup; if it creates that dir first it
+        # owns it and the unprivileged client's direct task pushes into the
+        # shared registry fail with PermissionError. With the dir pre-created
+        # (same layout as the client's LocalBlockstore), the daemon's
+        # MkdirAll becomes a no-op and client writes stay possible.
+        blocks_dir = Path(self.__host_block_registry_path) / "blocks"
+        blocks_dir.mkdir(parents=True, exist_ok=True)
+
+    def service_info(self) -> bool:
+        """
+        Check the status of the daemon server
+        """
+        logger.info(f"Checking for daemon availability...")
+        with self.client as client:
+            try:
+                info = client.get_service_info()
+                if info:
+                    logger.info("Qall daemon gRPC is ready.")
+                    return True
+                return False
+            except:
+                logger.info("Qall daemon gRPC is not running.")
+                return False
 
     def _cleanup_existing_container(self):
         """

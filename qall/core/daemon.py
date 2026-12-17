@@ -13,18 +13,20 @@
 # limitations under the License.
 import logging
 import os
-import uuid
 import cloudpickle
 
 from typing import Optional, Union, Any
 from pathlib import Path
 
-from qall.object import Artifact, DaemonStatus, Daemon, TaskRunStatus
+import grpc
+
+from qall.object import Artifact, DaemonStatus, Daemon, TaskRunStatus, is_remote_src
+from qall_daemon_client.v1.objects import DataloaderEntry
 from qall.daemon import get_daemon_manager
-from qall.registry import BlockRegistry
-from qall.core.dataloader import (
-    provision_dataloader_file_for_task,
-    cleanup_dataloader_files,
+from qall.exceptions import (
+    DataloaderError,
+    DATALOADER_ERROR_REASONS,
+    exception_for_reason,
 )
 from qall.provider import get_provider_login_credentials, ProviderCredentials
 from qall.config.paths import (
@@ -33,6 +35,77 @@ from qall.config.paths import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _dataloader_error_from_rpc(exc: grpc.RpcError) -> DataloaderError:
+    """
+    Turns a daemon gRPC failure into a clean :class:`DataloaderError`.
+
+    The daemon attaches a machine-readable ``google.rpc.ErrorInfo`` reason
+    (``QALL_DATALOADER_*``) plus a user-facing hint to the status details. When
+    the details cannot be decoded (older daemon, missing ``googleapis-common-
+    protos``), the plain gRPC message — which already carries the actionable
+    hint — is used instead.
+    """
+    message = exc.details() or str(exc)
+    reason = None
+    hint = None
+
+    raw_details = dict(getattr(exc, "trailing_metadata", lambda: ())() or ()).get(
+        "grpc-status-details-bin"
+    )
+    if raw_details:
+        try:
+            from google.rpc import error_details_pb2, status_pb2
+
+            status = status_pb2.Status()
+            status.ParseFromString(bytes(raw_details))
+            for detail in status.details:
+                if detail.Is(error_details_pb2.ErrorInfo.DESCRIPTOR):
+                    info = error_details_pb2.ErrorInfo()
+                    detail.Unpack(info)
+                    if info.reason in DATALOADER_ERROR_REASONS:
+                        reason = info.reason
+                        hint = (info.metadata or {}).get("hint") or hint
+                        break
+        except Exception:  # pragma: no cover - best-effort decoding
+            pass
+
+    if reason is None:
+        # Fall back to any dataloader reason carried in the message itself.
+        for candidate in DATALOADER_ERROR_REASONS:
+            if candidate in message:
+                reason = candidate
+                break
+
+    error = exception_for_reason(reason, message, hint)
+    logger.debug(f"Translated daemon dataloader failure ({reason}): {message}")
+    return error
+
+
+def ensure_remote_dataloader_support(dataloaders: Optional[list]) -> None:
+    """
+    Pre-flight the host requirements of every *remote* dataloader referenced by
+    the run, before any container is started.
+
+    Only remote sources (``s3://``, ``gs://``, ...) need ``fuse`` and the
+    ``rclone`` Docker volume plugin; ``file://`` dataloaders are plain bind
+    mounts. Checks are side-effect free: a missing dependency raises a clean
+    :class:`DataloaderDependencyError` pointing at ``qall dataloader setup``.
+    """
+    remote = [
+        entry
+        for entry in (dataloaders or [])
+        if is_remote_src((entry or {}).get("src", ""))
+    ]
+    if not remote:
+        return
+
+    from qall.daemon.dependencies import ensure_dataloader_dependencies
+
+    names = ", ".join(sorted({entry.get("name", "?") for entry in remote}))
+    logger.info(f"Checking host dependencies for dataloader(s): {names}")
+    ensure_dataloader_dependencies()
 
 
 def _resolve_input_artifact_hash(
@@ -98,7 +171,14 @@ def start_daemon(
     **manager_kwargs,
 ):
     """
-    Start a local Qall daemon (Docker or systemd backend), then stream its logs.
+    Start a local Qall daemon (Docker or systemd backend) and return once it is
+    healthy.
+
+    This never follows the daemon logs: both backends' ``logs()`` are *follow*
+    streams that only end when the daemon stops, so consuming them here would
+    block every caller (e.g. the ``qall run --local`` auto-start path) forever.
+    Log following is opt-in through :func:`follow_daemon_logs`, used by
+    ``qall daemon start``.
     """
     block_registry_path = block_registry_path or DEFAULT_BLOCK_REGISTRY_PATH
     artifact_registry_path = artifact_registry_path or DEFAULT_ARTIFACT_REGISTRY_PATH
@@ -124,13 +204,38 @@ def start_daemon(
 
     logger.info(f"Daemon started on port {port}")
 
-    if follow_logs:
-        logs = daemon_mgr.logs()
-        if logs is None:
-            return
 
-        for line in logs:
-            logger.info(line.rstrip())
+def follow_daemon_logs(
+    port: int = 50053,
+    backend: Optional[str] = None,
+    **manager_kwargs,
+):
+    """
+    Stream the log lines of an already running local daemon.
+
+    This is a blocking call: the stream ends when the daemon stops (or the
+    caller interrupts it). Only ``qall daemon start`` uses it, to let the user
+    watch the daemon it just launched; programmatic callers must not, or they
+    would hang forever (see :func:`start_daemon`).
+    """
+    daemon_mgr = get_daemon_manager(
+        backend=backend,
+        grpc_port=port,
+        **manager_kwargs,
+    )
+
+    # The Docker manager must attach to its container before it can stream
+    # anything; the systemd manager checks the unit state itself in logs().
+    if not daemon_mgr.is_running():
+        logger.warning("No running daemon to stream logs from.")
+        return
+
+    logs = daemon_mgr.logs()
+    if logs is None:
+        return
+
+    for line in logs:
+        logger.info(line.rstrip())
 
 
 def apply_resource_assignments(
@@ -292,18 +397,38 @@ def push_artifact(
 
 def run_task(
     task_hash: str,
-    input_artifact: Optional[Union[str, bytes, dict]] = None,
+    workflow_run_id: str,
+    input_artifact_hash: Optional[str] = None,
     daemon_address: Optional[str] = None,
     block_registry: Optional[str] = None,
     artifact_registry: Optional[str] = None,
     provider_credentials: Optional[ProviderCredentials] = None,
+    dataloaders: Optional[list] = None,
     timeout: int = 300,
     backend: Optional[str] = None,
     **manager_kwargs,
 ) -> list[Artifact]:
     """
     Orders a local Daemon instance to start and execute a given task.
+
+    Args:
+        workflow_run_id: Identifier of the workflow run this task belongs to.
+            It is mandatory: the daemon scopes the task's shared filesystem
+            (/workdir) per workflow run and rejects requests that omit it.
+        dataloaders: Flat list of ``{task_hash, name, src, dst, credentials}``
+            dicts covering the whole DAG. The daemon indexes them per
+            ``workflow_run_id``, creates one ``rclone`` Docker volume per
+            ``(workflow_run_id, dataloader_name)`` and mounts each task's own
+            entries at ``/<dst>`` in its container. Remote dataloaders require
+            the host ``fuse`` + ``rclone`` volume plugin, which is pre-flighted
+            here before the daemon is contacted.
     """
+    if not workflow_run_id:
+        raise ValueError(
+            "workflow_run_id is required: the daemon scopes each task's "
+            "shared filesystem (/workdir) per workflow run, so a run "
+            "identifier must be provided."
+        )
     block_registry = block_registry or str(DEFAULT_BLOCK_REGISTRY_PATH)
     artifact_registry = artifact_registry or str(DEFAULT_ARTIFACT_REGISTRY_PATH)
 
@@ -318,6 +443,11 @@ def run_task(
         raise RuntimeError(
             "Remote daemon execution is not supported yet. Please use a local daemon."
         )
+
+    # Host prerequisites first: fail cleanly before starting the daemon or
+    # creating any container (fuse + the rclone Docker volume plugin are only
+    # needed by remote dataloaders; file:// mounts are plain bind mounts).
+    ensure_remote_dataloader_support(dataloaders)
 
     # Start a local daemon instance if we cannot reach a running one locally.
     if is_local:
@@ -336,71 +466,61 @@ def run_task(
 
         logger.info(f"Daemon ready at {daemon_address}")
 
-    # Provision the resolved dataloader secrets for the requested task so its
-    # container finds them at the conventioned /tmp mount path. No-op when
-    # the task references no dataloader. Cleaned up once the run completes.
-    dataloader_files = []
-    try:
-        registry = BlockRegistry(block_registry, read_only=True)
-        file = provision_dataloader_file_for_task(task_hash, registry)
-        if file:
-            dataloader_files.append(file)
-    except Exception as e:
-        logger.warning(
-            f"Could not provision dataloader secrets for task {task_hash}: {e}"
-        )
-
-    input_artifact_hash = _resolve_input_artifact_hash(
-        input_artifact=input_artifact, client=daemon_mgr.client
-    )
-
     # Contact daemon to execute given task
-    try:
-        with daemon_mgr.client as client:
+    with daemon_mgr.client as client:
 
-            logger.info(f"Task hash: {task_hash}")
-            logger.info(f"Input artifact hash: {input_artifact_hash}")
-            logger.info(f"Requesting daemon to execute task at {daemon_address}...")
+        logger.info(f"Task hash: {task_hash}")
+        logger.info(f"Workflow run id: {workflow_run_id}")
+        logger.info(f"Input artifact hash: {input_artifact_hash}")
+        logger.info(f"Requesting daemon to execute task at {daemon_address}...")
 
-            info = client.get_service_info()
-            logger.info(f"Connected to daemon: {info.name} {info.version}")
+        info = client.get_service_info()
+        logger.info(f"Connected to daemon: {info.name} {info.version}")
 
-            provider_credentials = (
-                provider_credentials or get_provider_login_credentials()
-            )
+        provider_credentials = provider_credentials or get_provider_login_credentials()
 
+        try:
             task_run = client.create_task_run(
                 task_hash=task_hash,
+                workflow_run_id=workflow_run_id,
                 artifact_hash=input_artifact_hash,
                 provider_credentials=(
                     provider_credentials.credentials if provider_credentials else None
                 ),
-                workflow_run_id=str(uuid.uuid4()),  # Unique ID for this task run
+                dataloaders=[DataloaderEntry(**entry) for entry in (dataloaders or [])],
+            )
+        except grpc.RpcError as e:
+            # Dataloader volume creation/mounting is the synchronous part of
+            # the request: surface the daemon's structured error as a clean,
+            # typed exception instead of a raw gRPC traceback.
+            if dataloaders and e.code() in (
+                grpc.StatusCode.FAILED_PRECONDITION,
+                grpc.StatusCode.UNAVAILABLE,
+                grpc.StatusCode.INTERNAL,
+            ):
+                raise _dataloader_error_from_rpc(e) from e
+            raise
+
+        logger.info(f"Task run created: {task_run.id}")
+        logger.info(f"Waiting for task completion with timeout {timeout}...")
+
+        task_run = client.wait_for_task_run(
+            task_run_id=task_run.id,
+            timeout=timeout,
+            poll_interval=5,
+        )
+
+        if task_run.status == TaskRunStatus.DONE:
+            return client.list_artifacts(task_run_id=task_run.id)
+        elif task_run.status == TaskRunStatus.ERROR:
+            stdout, stderr = daemon_mgr.task_logs(task_run.id)
+            logger.error(_format_task_failure(task_hash, task_run.id, stdout, stderr))
+            raise RuntimeError(f"Task failed with status: {task_run.status.name}")
+        else:
+            raise RuntimeError(
+                f"Task ended with unexpected status: {task_run.status.name}"
             )
 
-            logger.info(f"Task run created: {task_run.id}")
-            logger.info(f"Waiting for task completion with timeout {timeout}...")
-
-            task_run = client.wait_for_task_run(
-                task_run_id=task_run.id,
-                timeout=timeout,
-                poll_interval=5,
-            )
-
-            if task_run.status == TaskRunStatus.DONE:
-                return client.list_artifacts(task_run_id=task_run.id)
-            elif task_run.status == TaskRunStatus.ERROR:
-                stdout, stderr = daemon_mgr.task_logs(task_run.id)
-                logger.error(
-                    _format_task_failure(task_hash, task_run.id, stdout, stderr)
-                )
-                raise RuntimeError(f"Task failed with status: {task_run.status.name}")
-            else:
-                raise RuntimeError(
-                    f"Task ended with unexpected status: {task_run.status.name}"
-                )
-    finally:
-        cleanup_dataloader_files(dataloader_files)
-        # Intentionally leave the daemon running after the task: subsequent
-        # task runs reuse it, and only an explicit stop_daemon() /
-        # `qall daemon stop` stops it.
+    # Intentionally leave the daemon running after the task: subsequent
+    # task runs reuse it, and only an explicit stop_daemon() /
+    # `qall daemon stop` stops it.

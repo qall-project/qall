@@ -13,11 +13,13 @@
 # limitations under the License.
 
 import typer
+import uuid
 
 from typing import Optional
 
 from qall.core.daemon import (
     start_daemon,
+    follow_daemon_logs,
     run_task,
     get_daemon_status,
     stop_daemon,
@@ -94,7 +96,7 @@ def daemon_start(
     ),
 ):
     """
-    Start a local Qall daemon (Docker or systemd backend).
+    Start a local Qall daemon (Docker or systemd backend) and follow its logs.
     """
     try:
         start_daemon(
@@ -105,7 +107,13 @@ def daemon_start(
             follow_logs=True,
             **_manager_kwargs(scope, unit_name, unit_dir),
         )
+        follow_daemon_logs(
+            port=port,
+            backend=backend,
+            **_manager_kwargs(scope, unit_name, unit_dir),
+        )
     except KeyboardInterrupt:
+        stop_daemon(port=port, **_manager_kwargs(scope, unit_name, unit_dir))
         typer.echo("Daemon stopped.")
     except Exception as e:
         typer.echo(f"Error: {e}", err=True)
@@ -213,6 +221,14 @@ def daemon_run(
     timeout: int = typer.Option(
         300, "--timeout", "-t", help="Timeout for the task execution."
     ),
+    workflow_run_id: Optional[str] = typer.Option(
+        None,
+        "--workflow-run-id",
+        "-w",
+        help="Workflow run identifier. The daemon scopes the task's shared "
+        "filesystem (/workdir) per workflow run. When omitted, a fresh "
+        "identifier is generated so the task still gets its own isolated run.",
+    ),
     backend: str = typer.Option(
         "docker",
         "--daemon-backend",
@@ -240,10 +256,17 @@ def daemon_run(
     """
     Orders a local Daemon instance to start and execute a given task.
     """
+    if not workflow_run_id:
+        workflow_run_id = str(uuid.uuid4())
+        typer.echo(
+            f"No --workflow-run-id given; using a fresh run id: {workflow_run_id}"
+        )
+
     try:
         artifacts = run_task(
             task_hash=task_hash,
-            input_artifact=artifact_hash,
+            workflow_run_id=workflow_run_id,
+            input_artifact_hash=artifact_hash,
             daemon_address=daemon_address,
             block_registry=block_registry,
             artifact_registry=artifact_registry,

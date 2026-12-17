@@ -160,8 +160,8 @@ def run_workflow_file(
 ) -> Any:
     """
     Writes a workflow file, pushes optional `*args`/`**kwargs` via `push_artifact`,
-    executes the workflow via `create_workflow_run(..., local_only=True)`, and returns
-    the deserialized output artifact.
+    executes the workflow via `qall.core.run.run(..., execution_mode="local")`, and
+    returns the deserialized output artifact.
     """
     _ensure_host_registry_writable()
     excluded_hashes = {art.hash for art in list_local_artifacts()}

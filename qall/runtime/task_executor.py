@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 import ast
+import os
 import signal
 import sys
 import textwrap
@@ -28,11 +29,6 @@ from qall.object import (
 from qall.registry import BlockRegistry
 from qall.runtime import ArtifactBackend
 from qall.runtime.subprocessor import run_task_in_subprocess
-from qall.config.dataloader import (
-    dataloader_secrets_path,
-    read_dataloader_secrets,
-    write_dataloader_secrets,
-)
 from qall.runtime.unifs import cleanup_unifs
 
 
@@ -113,15 +109,12 @@ class TaskRuntimeExecutor:
         print("[Executor] Processing source...")
         source = _get_source(payload)
 
-        dataloaders_file = None
-        dataloaders_provisioned = False
+        # Dataloaders are kernel-mounted by the daemon at /<dst> in this
+        # container: nothing to provision or bootstrap here.
         if metadata.dataloaders:
-            dataloaders_file, dataloaders_provisioned = self._prepare_dataloaders_file(
-                metadata.dataloaders
-            )
             print(
-                f"[Executor] Resolved dataloader(s) {metadata.dataloaders} "
-                f"(secrets at {dataloaders_file})."
+                f"[Executor] Dataloader(s) {metadata.dataloaders} are mounted by "
+                "the daemon."
             )
 
         proxy_functions = []
@@ -166,15 +159,8 @@ class TaskRuntimeExecutor:
                 entrypoint_name=metadata.name,
                 input_artifact=input_artifact,
                 worker_addresses=self.__worker_addresses,
-                dataloaders_file=str(dataloaders_file) if dataloaders_file else None,
             )
         finally:
-            # In the daemonless path the executor provisioned the secrets file
-            # itself; remove it so nothing sensitive lingers after the run. In
-            # the daemon path the file was provisioned by the host client,
-            # which is responsible for cleaning it up.
-            if dataloaders_file and dataloaders_provisioned:
-                dataloaders_file.unlink(missing_ok=True)
             if metadata.entrypoint:
                 cleanup_unifs()
 
@@ -197,39 +183,6 @@ class TaskRuntimeExecutor:
             output_artifact_bytes=output_artifact_bytes,
         )
 
-    def _prepare_dataloaders_file(
-        self, names: list[str]
-    ) -> tuple[Optional[Path], bool]:
-        """
-        Ensures the resolved-secrets file for this task exists at the
-        conventioned ``/tmp/qall-dataloaders/<task_hash>.json`` mount path
-        and returns ``(path, provisioned_here)``.
-
-        In the daemon/container path the file was already provisioned by the
-        host client (``provisioned_here`` is ``False``). In the daemonless path
-        it is resolved from the local config + keyring and written here so the
-        subprocess reads it uniformly. Raises ``ValueError`` when a referenced
-        dataloader is not defined.
-        """
-        path = dataloader_secrets_path(self.__task_hash)
-        secrets = read_dataloader_secrets(self.__task_hash)
-        if secrets is None:
-            from qall.core.dataloader import resolve_dataloader_specs
-
-            write_dataloader_secrets(self.__task_hash, resolve_dataloader_specs(names))
-            secrets = read_dataloader_secrets(self.__task_hash) or {}
-            provisioned_here = True
-        else:
-            provisioned_here = False
-
-        missing = [name for name in names if name not in secrets]
-        if missing:
-            raise ValueError(
-                f"Task references dataloader(s) {missing} but no secrets were "
-                "provisioned for them (see `qall dataloader add`)."
-            )
-        return path, provisioned_here
-
     def _create_proxy_function(
         self,
         child_name: str,
@@ -248,8 +201,7 @@ class TaskRuntimeExecutor:
         else:
             execution_call = f'executor.execute_subtask("{parent_task_id}", input_data)'
 
-        return textwrap.dedent(
-            f"""
+        return textwrap.dedent(f"""
         {func_def} {child_name}(*args, **kwargs):
             {async_import}
             from qall.runtime import DaemonSubtaskExecutor
@@ -275,8 +227,7 @@ class TaskRuntimeExecutor:
                 raise RuntimeError(f"Subtask '{child_name}' failed: {{result.stderr}}")
                 
             return cloudpickle.loads(result.output_artifact_bytes)
-        """
-        )
+        """)
 
 
 ### Helpers ###

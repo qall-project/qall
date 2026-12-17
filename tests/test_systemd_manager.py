@@ -215,10 +215,14 @@ def test_unit_templates_shipped_and_rendered():
         "--artifact-registry-dir=",
     ):
         assert flag in rendered
+    # The daemon no longer takes a host-volumes-root flag.
+    assert "--host-volumes-root=" not in rendered
     assert "/var/cache/qall/block-registry" in rendered
 
     user_rendered = SystemdDaemonManager(scope="user")._unit_file_content()
     assert "{binary}" not in user_rendered
+    assert "{host_volumes_root}" not in user_rendered
+    assert "--host-volumes-root=" not in user_rendered
     assert "WantedBy=default.target" in user_rendered
 
 

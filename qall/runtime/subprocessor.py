@@ -12,7 +12,18 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+"""
+Run a task entrypoint in a dedicated subprocess.
+
+The subprocess only receives the task source (plus worker bootstrap code); it
+runs as-is inside the task container. Dataloaders need no in-process bootstrap:
+the daemon creates an rclone-backed Docker volume per
+``(workflow_run_id, dataloader_name)`` and mounts it at ``/<dst>`` in the task
+container, so ``Path("/<dst>")`` is served by the kernel.
+"""
+
 from pathlib import Path
+import os
 import subprocess
 import sys
 import textwrap
@@ -30,7 +41,6 @@ def run_task_in_subprocess(
     entrypoint_name: str,
     input_artifact: Optional[bytes] = None,
     worker_addresses: Optional[list[str]] = None,
-    dataloaders_file: Optional[str] = None,
     interpreter: Optional[str] = None,
 ) -> dict:
 
@@ -43,51 +53,17 @@ def run_task_in_subprocess(
         if worker_addresses:
             print("[Executor] Add quantum worker manager link...")
 
-            init_workers_code = textwrap.dedent(
-                f"""
+            init_workers_code = textwrap.dedent(f"""
                 from qall.core import create_quantum_worker_manager, stop_quantum_worker_manager
                 create_quantum_worker_manager({worker_addresses!r})
-                """
-            )
+                """)
 
-            stop_workers_code = textwrap.dedent(
-                f"""
+            stop_workers_code = textwrap.dedent(f"""
                 stop_quantum_worker_manager()
-                """
-            )
+                """)
         else:
             init_workers_code = ""
             stop_workers_code = "pass"
-
-        # Dataloaders are read by the subprocess from the conventioned secrets
-        # file (/tmp/qall-dataloaders/<task_hash>.json), which the
-        # executor (daemonless path) or the host client (daemon path) already
-        # populated with *resolved* credentials. The wrapper only references the
-        # file path, so plaintext credentials never appear in the wrapper code
-        # or in env vars, and no host keyring is needed inside the container.
-        dataloader_bootstrap_code = ""
-        if dataloaders_file:
-            dataloader_bootstrap_code = textwrap.dedent(
-                f"""
-                _dl_path = {dataloaders_file!r}
-                if _dl_path and os.path.exists(_dl_path):
-                    import json as _json
-                    from qall.runtime.dataloader import bind_dataloaders as _bind
-                    with open(_dl_path, encoding="utf-8") as _f:
-                        _dl_map = _json.load(_f)
-                    _dl_specs = [
-                        {{
-                            "name": _name,
-                            "src": _spec["src"],
-                            "dst": _spec["dst"],
-                            "secrets": _spec.get("creds", {{}}),
-                        }}
-                        for _name, _spec in _dl_map.items()
-                    ]
-                    _bind(_dl_specs) #, sandbox_root=os.getcwd())
-                    print("[Executor] Bound dataloader(s) to task filesystem.")
-                """
-            )
 
         wrapper_code = f"""
 import asyncio
@@ -96,7 +72,6 @@ import os
 import qall
 import sys
 
-{dataloader_bootstrap_code}
 {source_code}
 
 {init_workers_code}
@@ -134,6 +109,25 @@ with open('{output_path}', 'wb') as f:
 
 {stop_workers_code}
 """
+        # Task execution only happens inside a qall task container, where the
+        # daemon mounts the shared per-workflow-run filesystem at /workdir. A
+        # host process cannot provide /workdir, so refuse loudly instead of
+        # letting setup_unifs() fail with a cryptic PermissionError.
+        try:
+            workdir_ok = TASK_RUNTIME_WORKDIR.is_dir() and os.access(
+                TASK_RUNTIME_WORKDIR, os.W_OK
+            )
+        except OSError:
+            workdir_ok = False
+        if not workdir_ok:
+            raise RuntimeError(
+                "Task execution requires the shared filesystem at "
+                f"{TASK_RUNTIME_WORKDIR}, which only exists inside a qall task "
+                "container. Run the task through the daemon (e.g. `qall "
+                "workflow run` / `qall daemon run`); direct host execution is "
+                "not supported."
+            )
+
         setup_unifs()
 
         process = subprocess.Popen(

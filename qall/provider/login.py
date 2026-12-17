@@ -40,10 +40,7 @@ def get_provider_from_env() -> Optional[str]:
     """
     name = os.getenv("QALL_PROVIDER", None)
 
-    if name:
-        name.lower()
-
-    return None
+    return name.lower() if name else None
 
 
 def get_credentials_from_env() -> dict[str, str]:

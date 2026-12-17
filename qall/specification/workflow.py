@@ -14,13 +14,13 @@
 import asyncio
 import json
 import lzma
+import tempfile
 import cloudpickle
 import inspect
 import concurrent.futures
 
 import rustworkx as rx
 
-from matplotlib import pyplot as plt
 from pathlib import Path
 from rustworkx.visualization import mpl_draw
 from types import ModuleType
@@ -45,6 +45,9 @@ class WorkflowSpec:
         # Register this instance inside Task context during static initialization phase
         TaskSpec.compilation(self)
 
+        temp_path: Path | None = None
+        filepath = None
+
         try:
             # Resolve the filepath and name from the polymorphic target
             if isinstance(target, TaskSpec):
@@ -65,9 +68,25 @@ class WorkflowSpec:
                 filepath = Path(target.__file__)
                 self.name = name or target.__name__.split(".")[-1]
 
-            elif isinstance(target, (Path, str)):
+            elif isinstance(target, (Path, str)) and Path(target).exists():
                 filepath = Path(target)
                 self.name = name or filepath.stem
+
+            elif isinstance(target, str) and not Path(target).exists():
+                # The target may also be raw source code rather than a path:
+                # materialize it in a real temporary file (the call graph
+                # builder reads the file from disk) and delete it afterwards.
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    suffix=".py",
+                    prefix="qall_workflow_",
+                    encoding="utf-8",
+                    delete=False,
+                ) as f:
+                    f.write(target)
+                temp_path = Path(f.name)
+                filepath = temp_path
+                self.name = name or temp_path.stem
 
             else:
                 raise TypeError(
@@ -83,8 +102,11 @@ class WorkflowSpec:
                         self._entrypoint_task = registered_task
                         break
         finally:
-            # FIXED: Calling reset clears global tracking contexts preventing
-            # leakage across sequential tests, even when graph building raises.
+            if temp_path is not None:
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
             TaskSpec.reset()
 
     @property
@@ -301,6 +323,8 @@ class WorkflowSpec:
         if self.graph is None:
             print("Graph is not constructed yet. Build the workflow first.")
             return
+
+        from matplotlib import pyplot as plt
 
         pos = rx.spring_layout(self.graph)
 

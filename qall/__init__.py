@@ -92,6 +92,26 @@ def _configure_pyan_logging() -> None:
 
 _configure_pyan_logging()
 
-from qall.sdk import task, workflow, run, sample, context  # noqa: F401
+from qall.sdk import task, workflow, run, sample, context
+from qall.exceptions import (
+    QallError,
+    DataloaderError,
+    DataloaderConfigError,
+    DataloaderDependencyError,
+    DataloaderMountError,
+)
+from qall.core.dataloader import setup_dataloader_host_dependencies
 
-__all__ = ["task", "workflow", "run", "sample"]
+__all__ = [
+    "task",
+    "workflow",
+    "run",
+    "sample",
+    "context",
+    "QallError",
+    "DataloaderError",
+    "DataloaderConfigError",
+    "DataloaderDependencyError",
+    "DataloaderMountError",
+    "setup_dataloader_host_dependencies",
+]
