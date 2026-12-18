@@ -16,8 +16,6 @@ import typer
 
 from typing import Optional
 
-from qall.core.runtime import execute_task
-
 task_cli = typer.Typer(
     name="task",
     help="Manage task execution engine",
@@ -57,6 +55,7 @@ def run(
     """
     Execute a task. Made for intra-container execution (daemon-provisioned task containers).
     """
+    from qall.core.runtime import execute_task
 
     if not daemon_address:
         daemon_address = os.environ.get("QALL_DAEMON_ADDRESS", "127.0.0.1:50053")

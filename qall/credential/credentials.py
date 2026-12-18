@@ -15,10 +15,7 @@ from __future__ import annotations
 
 from typing import Dict, Union
 
-from keyring.errors import KeyringError
-
 import json
-import keyring
 import logging
 
 logger = logging.getLogger(__name__)
@@ -26,18 +23,22 @@ logger = logging.getLogger(__name__)
 
 def set_token(service_name: str, user: str, credentials: Union[Dict, str]) -> bool:
     try:
+        import keyring
+
         if isinstance(credentials, dict):
             credentials = json.dumps(credentials)
 
         keyring.set_password(service_name, user, credentials)
         return True
-    except (KeyringError, Exception) as e:
+    except Exception as e:
         logger.warning("Could not store token in keyring (headless/no backend): %s", e)
         return False
 
 
 def get_token(service_name: str, user: str) -> str | dict | None:
     try:
+        import keyring
+
         credentials = keyring.get_password(service_name, user)
         if credentials is None:
             return None
@@ -47,14 +48,16 @@ def get_token(service_name: str, user: str) -> str | dict | None:
         except (json.JSONDecodeError, TypeError):
             return credentials
 
-    except (KeyringError, Exception) as e:
+    except Exception as e:
         logger.warning("Keyring unavailable or unconfigured: %s", e)
         return None
 
 
 def delete_token(service_name: str, user: str) -> bool:
     try:
+        import keyring
+
         keyring.delete_password(service_name, user)
         return True
-    except (KeyringError, Exception):
+    except Exception:
         return False

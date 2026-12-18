@@ -18,8 +18,6 @@ import qall.core as core
 
 from pathlib import Path
 
-from qall.specification import WorkflowSpec, WorkerSpec
-
 from .utils import parse_extra_args
 
 registry_cli = typer.Typer(
@@ -58,6 +56,7 @@ def registry_push(
     ),
 ):
     """Statically compile code statements, analyze the DAG, and delta-push missing blocks to the registry."""
+    from qall.specification import WorkerSpec, WorkflowSpec
 
     if not os.path.exists(file):
         typer.echo(f"Cannot found file {file}")

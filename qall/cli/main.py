@@ -23,8 +23,6 @@ from qall import (
     logger as qall_logger,
 )
 
-from qall.object import ExecutionMode
-
 from .artifact import artifact_cli
 from .provider import provider_cli
 from .registry import registry_cli
@@ -135,6 +133,8 @@ def run(
     ),
 ):
     """Compile, delta-push, provision hardware and run an arbitrary hybrid workflow script instantly."""
+
+    from qall.object import ExecutionMode
 
     parsed_args, parsed_kwargs = parse_cli_args(ctx.args)
 

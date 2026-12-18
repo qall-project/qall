@@ -11,31 +11,44 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from __future__ import annotations
+
 import logging
 import os
-import cloudpickle
 
 from typing import Optional, Union, Any
 from pathlib import Path
 
-import grpc
-
-from qall.object import Artifact, DaemonStatus, Daemon, TaskRunStatus
-from qall_daemon_client.v1.objects import DataloaderEntry
+from qall.object import Artifact, DaemonStatus, Daemon
 from qall.daemon import get_daemon_manager
-from qall.core.dataloader import is_remote_src
 from qall.core.exceptions import (
     DataloaderError,
     DATALOADER_ERROR_REASONS,
     exception_for_reason,
 )
-from qall.provider import get_provider_login_credentials, ProviderCredentials
 from qall.config.paths import (
     DEFAULT_BLOCK_REGISTRY_PATH,
     DEFAULT_ARTIFACT_REGISTRY_PATH,
 )
 
 logger = logging.getLogger(__name__)
+
+
+def __getattr__(name: str):
+    # ``is_remote_src`` and ``TaskRunStatus`` used to be imported here eagerly;
+    # resolve them on demand so this module does not pull the dataloader/object
+    # or gRPC daemon-client stacks at import time.
+    if name == "is_remote_src":
+        from qall.core.dataloader import is_remote_src
+
+        globals()[name] = is_remote_src
+        return is_remote_src
+    if name == "TaskRunStatus":
+        from qall_daemon_client.v1.objects import TaskRunStatus
+
+        globals()[name] = TaskRunStatus
+        return TaskRunStatus
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _dataloader_error_from_rpc(exc: grpc.RpcError) -> DataloaderError:
@@ -94,6 +107,8 @@ def ensure_remote_dataloader_support(dataloaders: Optional[list]) -> None:
     mounts. Checks are side-effect free: a missing dependency raises a clean
     :class:`DataloaderDependencyError` pointing at ``qall dataloader setup``.
     """
+    from qall.core.dataloader import is_remote_src
+
     remote = [
         entry
         for entry in (dataloaders or [])
@@ -124,6 +139,8 @@ def _resolve_input_artifact_hash(
     if isinstance(input_artifact, Artifact):
         return input_artifact.hash
     if isinstance(input_artifact, dict):
+        import cloudpickle
+
         payload = cloudpickle.dumps(input_artifact)
         return client.create_artifact(
             payload=payload,
@@ -389,6 +406,8 @@ def push_artifact(
     daemon_mgr.ensure_running()
 
     with daemon_mgr.client as client:
+        import cloudpickle
+
         artifact = client.create_artifact(
             payload=cloudpickle.dumps(data), task_run_id=task_run_id
         )
@@ -439,6 +458,12 @@ def run_task(
     port = int(daemon_address.split(":")[-1])
     is_local = daemon_address.startswith(("localhost", "127.0.0.1"))
     daemon_mgr = None
+
+    import grpc
+
+    from qall_daemon_client.v1.objects import DataloaderEntry
+    from qall.object import TaskRunStatus
+    from qall.provider import get_provider_login_credentials
 
     if not is_local:
         raise RuntimeError(

@@ -17,9 +17,6 @@ from typing import Optional
 
 import qall.core as core
 
-from qall.object import ExecutionMode
-from qall.core.profile import resolve_active_profile
-
 from .utils import pretty_resources
 
 resource_cli = typer.Typer(
@@ -45,6 +42,9 @@ def resource_list(
     ),
 ):
     """Poll the compute provider to list all accessible CPU, GPU, and physical/emulated QPU hardware."""
+    from qall.core.profile import resolve_active_profile
+    from qall.object import ExecutionMode
+
     active_profile = resolve_active_profile(
         profile_name=profile,
     )

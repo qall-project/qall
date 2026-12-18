@@ -12,15 +12,26 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from __future__ import annotations
+
 import abc
 import logging
 import time
 
 from typing import Iterator, Optional
 
-from qall_daemon_client import GrpcDaemonClient
-
 logger = logging.getLogger(__name__)
+
+
+def __getattr__(name: str):
+    # The gRPC daemon client is only needed once a manager actually talks to a
+    # daemon; keep it reachable from here without importing it eagerly.
+    if name == "GrpcDaemonClient":
+        from qall_daemon_client import GrpcDaemonClient
+
+        globals()[name] = GrpcDaemonClient
+        return GrpcDaemonClient
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 class BaseDaemonManager(abc.ABC):
@@ -36,6 +47,8 @@ class BaseDaemonManager(abc.ABC):
         Instantiate (and cache) the gRPC client for this daemon.
         """
         if getattr(self, "_client", None) is None:
+            from qall_daemon_client import GrpcDaemonClient
+
             addr = "localhost"
             self._client = GrpcDaemonClient(url=f"{addr}:{self.grpc_port}")
         return self._client

@@ -36,10 +36,23 @@ import logging
 from typing import Optional
 from urllib.parse import urlparse
 
-import fsspec
-from fsspec.implementations.dirfs import DirFileSystem
-
 logger = logging.getLogger(__name__)
+
+
+def __getattr__(name: str):
+    # fsspec is only needed to build/probe a filesystem; keep it importable from
+    # this module without loading it when the module itself is imported.
+    if name == "fsspec":
+        import fsspec
+
+        globals()[name] = fsspec
+        return fsspec
+    if name == "DirFileSystem":
+        from fsspec.implementations.dirfs import DirFileSystem
+
+        globals()[name] = DirFileSystem
+        return DirFileSystem
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _src_root_path(src: str) -> str:
@@ -57,6 +70,9 @@ def build_fs(src: str, secrets: Optional[dict] = None) -> fsspec.AbstractFileSys
     Builds an ``fsspec`` filesystem for ``src``, rooted at the bucket/prefix so
     callers can never reach storage outside ``src``.
     """
+    import fsspec
+    from fsspec.implementations.dirfs import DirFileSystem
+
     parsed = urlparse(src)
     protocol = (parsed.scheme or "file").lower()
     fs = fsspec.filesystem(protocol, **(secrets or {}))

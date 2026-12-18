@@ -13,12 +13,25 @@
 # limitations under the License.
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from dataclasses import dataclass
 from datetime import datetime
 
-from qall_daemon_client.v1.objects import TaskRunStatus
+if TYPE_CHECKING:  # pragma: no cover - static tooling only
+    from qall_daemon_client.v1.objects import TaskRunStatus
+
+
+def __getattr__(name: str):
+    # ``TaskRunStatus`` used to be imported here for the annotation below (and
+    # re-exported through qall.object). Resolve it on demand so importing the
+    # DTOs does not import the gRPC daemon client.
+    if name == "TaskRunStatus":
+        from qall_daemon_client.v1.objects import TaskRunStatus
+
+        globals()[name] = TaskRunStatus
+        return TaskRunStatus
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass(frozen=True)

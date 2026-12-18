@@ -13,8 +13,6 @@
 # limitations under the License.
 import typer
 
-from qall.core.runtime import execute_worker
-
 worker_cli = typer.Typer(
     name="worker",
     help="Manage worker execution engine",
@@ -33,6 +31,8 @@ def run(
         help="Local registry directory",
     ),
 ):
+    from qall.core.runtime import execute_worker
+
     execute_worker(
         worker_hash=worker_hash,
         port=port,

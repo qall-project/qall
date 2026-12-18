@@ -15,9 +15,6 @@ import typer
 
 import qall.core as core
 
-from qall.registry import BlockRegistry
-from qall.object import ExecutionMode
-
 from typing import Optional
 
 from .utils import pretty_artifact, pretty_workflow_build, pretty_workflow_plan
@@ -96,6 +93,9 @@ def workflow_plan(
     ),
 ):
     """Resolve hardware and quantum worker assignments for a built workflow."""
+    from qall.object import ExecutionMode
+    from qall.registry import BlockRegistry
+
     try:
         if local and clocal:
             raise typer.BadParameter("Cannot combine CLI option --local and --clocal")

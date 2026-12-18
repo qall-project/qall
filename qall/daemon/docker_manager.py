@@ -282,27 +282,6 @@ class DockerDaemonManager(BaseDaemonManager):
                     f"Failed to pull image {self.__image}. Check your connection or the image name. Details: {e}"
                 )
 
-    # def _wait_for_health(self, timeout: int = 30, interval: float = 0.5):
-    #     """
-    #     Check the status of the daemon server until it is up and running.
-    #     """
-    #     logger.info(f"Waiting for daemon availability on port {self.__grpc_port}...")
-    #     start_time = time.time()
-
-    #     while time.time() - start_time < timeout:
-    #         with self.client as client:
-    #             try:
-    #                 info = client.get_service_info()
-    #                 if info:
-    #                     logger.info("Qall daemon gRPC is ready.")
-    #                     return True
-    #             except:
-    #                 pass
-
-    #         time.sleep(interval)
-
-    #     raise TimeoutError("The Qall daemon did not respond within the allocated time.")
-
     def _create_host_volumes(self):
         # The unifs dir is created as the (unprivileged) client user, before
         # the root daemon container starts: the daemon must be able to create

@@ -13,10 +13,19 @@
 # limitations under the License.
 
 from .base_manager import BaseDaemonManager
-from .docker_manager import DockerDaemonManager
 from .systemd_manager import SystemdDaemonManager
 
 _SYSTEMD_ONLY_KWARGS = ("scope", "unit_name", "unit_dir")
+
+
+def __getattr__(name: str):
+    # ``DockerDaemonManager`` pulls the docker SDK; import it on demand only.
+    if name == "DockerDaemonManager":
+        from .docker_manager import DockerDaemonManager
+
+        globals()[name] = DockerDaemonManager
+        return DockerDaemonManager
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def get_daemon_manager(
@@ -29,6 +38,8 @@ def get_daemon_manager(
     backend = (backend or "docker").lower()
 
     if backend == "docker":
+        from .docker_manager import DockerDaemonManager
+
         docker_kwargs = {
             key: value
             for key, value in kwargs.items()

@@ -11,13 +11,29 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
+from __future__ import annotations
+
 from typing import Any
 
-from qio.core import (
-    QuantumProgram,
-    QuantumProgramResult,
-    QuantumProgramSerializationFormat,
+# qio (and its numpy dependency) is only needed when converting circuits or
+# results, so it is imported inside the conversion helpers below. The names stay
+# reachable from this module through ``__getattr__``.
+_QIO_NAMES = (
+    "QuantumProgram",
+    "QuantumProgramResult",
+    "QuantumProgramSerializationFormat",
 )
+
+
+def __getattr__(name: str):
+    if name in _QIO_NAMES:
+        from qio import core as qio_core
+
+        value = getattr(qio_core, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
 
 _CIRCUIT_TYPE_QISKIT_CIRCUIT = "qiskit.QuantumCircuit"
 _CIRCUIT_TYPE_CIRQ_CIRCUIT = "cirq.Circuit"
@@ -199,6 +215,8 @@ def get_result_type_for_circuit(circuit_target: Any) -> str:
 
 
 def native_program_to_qio_program(program: Any) -> QuantumProgram:
+    from qio.core import QuantumProgram, QuantumProgramSerializationFormat
+
     if isinstance(program, QuantumProgram):
         return program
 
@@ -248,6 +266,8 @@ def qio_program_to_native_program(program: QuantumProgram, target_format: str) -
 
 
 def native_result_to_qio_result(result: Any) -> QuantumProgramResult:
+    from qio.core import QuantumProgramResult
+
     if isinstance(result, QuantumProgramResult):
         return result
 

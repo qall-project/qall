@@ -15,6 +15,10 @@
 import logging
 import os
 
+from typing import TYPE_CHECKING
+
+import qall.utils.lazy as _lazy
+
 formatter = logging.Formatter(
     fmt="[%(asctime)s] %(levelname)s | %(name)s | %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
@@ -92,15 +96,44 @@ def _configure_pyan_logging() -> None:
 
 _configure_pyan_logging()
 
-from qall.sdk import task, workflow, run, sample, context
-from qall.core.exceptions import (
-    QallError,
-    DataloaderError,
-    DataloaderConfigError,
-    DataloaderDependencyError,
-    DataloaderMountError,
-)
-from qall.core.dataloader import setup_dataloader_host_dependencies
+
+if TYPE_CHECKING:  # pragma: no cover - static tooling only
+    from qall.core.dataloader import setup_dataloader_host_dependencies
+    from qall.core.exceptions import (
+        DataloaderConfigError,
+        DataloaderDependencyError,
+        DataloaderError,
+        DataloaderMountError,
+        QallError,
+    )
+    from qall.sdk import context, run, sample, task, workflow
+
+
+# The public SDK surface is resolved lazily: importing `qall` (which every CLI
+# invocation does) must not pull the whole application stack. Each name still
+# comes from its original module, with its original identity.
+_EXPORTS = {
+    "task": "qall.sdk.decorator",
+    "workflow": "qall.sdk.decorator",
+    "run": "qall.sdk.run",
+    "sample": "qall.sdk.quantum",
+    "context": "qall.sdk.context",
+    "QallError": "qall.core.exceptions",
+    "DataloaderError": "qall.core.exceptions",
+    "DataloaderConfigError": "qall.core.exceptions",
+    "DataloaderDependencyError": "qall.core.exceptions",
+    "DataloaderMountError": "qall.core.exceptions",
+    "setup_dataloader_host_dependencies": "qall.core.dataloader",
+}
+
+
+def __getattr__(name: str):
+    return _lazy.resolve(__name__, globals(), _EXPORTS, name)
+
+
+def __dir__() -> list[str]:
+    return _lazy.module_dir(globals(), _EXPORTS, _lazy.submodules(__name__))
+
 
 __all__ = [
     "task",

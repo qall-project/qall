@@ -15,8 +15,6 @@ import typer
 
 from typing import Optional
 
-from qall.core import artifact
-
 artifact_cli = typer.Typer(
     name="artifact",
     help="Inspect and download generated execution artifacts.",
@@ -44,6 +42,8 @@ def list_artifacts(
     if local:
         typer.echo("Available local artifacts:")
 
+        from qall.core import artifact
+
         artifacts = artifact.list_local_artifacts(artifact_dir)
 
         if not artifacts:
@@ -63,6 +63,8 @@ def list_artifacts(
         raise typer.Exit(code=1)
 
     typer.echo("Available artifacts:")
+
+    from qall.core import artifact
 
     artifacts = artifact.list_artifacts(workflow_run_id)
 
@@ -90,6 +92,8 @@ def artifact_info(
     ),
 ):
     """Display download links, sizing, and origin execution contexts for a specific task artifact."""
+    from qall.core import artifact
+
     if local:
         art = artifact.get_local_artifact(
             artifact_id=artifact_id, artifact_registry=artifact_dir
@@ -127,6 +131,8 @@ def artifact_show(
     ),
 ):
     """Deserialize a local artifact and print its python repr()."""
+    from qall.core import artifact
+
     if not local:
         typer.echo(
             "Error: `artifact show` only supports the local artifact registry for now.",

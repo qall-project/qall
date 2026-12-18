@@ -44,7 +44,18 @@ from .imports import (
 )
 
 from .run_analyzer import extract_runs
-from .quantum_analyzer import extract_samples
+
+
+def __getattr__(name: str):
+    # ``extract_samples`` lives in ``quantum_analyzer`` (which pulls qio/numpy).
+    # Resolve it on demand so importing the specification DTOs does not import
+    # the quantum stack.
+    if name == "extract_samples":
+        from .quantum_analyzer import extract_samples
+
+        globals()[name] = extract_samples
+        return extract_samples
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass_json
@@ -104,6 +115,8 @@ class TaskSpec:
                 synthesized=synthesized,
             )
             merge_synthesized_imports(self.imports, synthesized)
+
+            from .quantum_analyzer import extract_samples
 
             self.quantum_runs = extract_samples(
                 self.func,
