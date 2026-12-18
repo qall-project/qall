@@ -20,7 +20,7 @@ filesystem probes, ``platform`` and ``subprocess`` are all injected.
 import pytest
 
 from qall.daemon import dependencies as deps
-from qall.exceptions import DataloaderDependencyError
+from qall.core.exceptions import DataloaderDependencyError
 
 
 class _FakePlugin:

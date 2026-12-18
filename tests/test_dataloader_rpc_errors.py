@@ -31,7 +31,7 @@ from qall.core.daemon import (
     _dataloader_error_from_rpc,
     ensure_remote_dataloader_support,
 )
-from qall.exceptions import (
+from qall.core.exceptions import (
     DataloaderDependencyError,
     DataloaderError,
     DataloaderMountError,

@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-from qall.exceptions import DataloaderDependencyError
+from qall.core.exceptions import DataloaderDependencyError
 from qall.config.paths import host_volumes_root
 
 # Image of the rclone Docker volume plugin. The install command appends an

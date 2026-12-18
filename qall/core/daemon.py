@@ -20,10 +20,11 @@ from pathlib import Path
 
 import grpc
 
-from qall.object import Artifact, DaemonStatus, Daemon, TaskRunStatus, is_remote_src
+from qall.object import Artifact, DaemonStatus, Daemon, TaskRunStatus
 from qall_daemon_client.v1.objects import DataloaderEntry
 from qall.daemon import get_daemon_manager
-from qall.exceptions import (
+from qall.core.dataloader import is_remote_src
+from qall.core.exceptions import (
     DataloaderError,
     DATALOADER_ERROR_REASONS,
     exception_for_reason,

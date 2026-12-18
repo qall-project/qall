@@ -51,6 +51,10 @@ from .provider import (
 )
 from .runtime import execute_task
 from .dataloader import (
+    normalize_dst,
+    is_remote_src,
+    credential_fields_for_protocol,
+    redact_dataloader,
     init_dataloader_config,
     add_dataloader,
     update_dataloader,

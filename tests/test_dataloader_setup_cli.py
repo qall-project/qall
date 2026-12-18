@@ -20,7 +20,7 @@ from typer.testing import CliRunner
 
 from qall.cli.dataloader import dataloader_cli
 from qall.daemon.dependencies import DependencyCheck, DependencyReport
-from qall.exceptions import DataloaderDependencyError
+from qall.core.exceptions import DataloaderDependencyError
 
 runner = CliRunner()
 

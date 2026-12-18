@@ -21,12 +21,57 @@ from pathlib import Path
 from typing import Optional
 
 from qall.credential import set_token, get_token, delete_token
-from qall.object import Dataloader, DATALOADER_SCOPES
+from qall.object import Dataloader
 
 from .profile_config import ProfileConfiguration
 from .paths import CONFIG_PATH, QALL_CONFIG_DIR
 
 logger = logging.getLogger(__name__)
+
+# Credential keys considered sensitive: their plaintext value never lands in the
+# user's config file (.qall.yml / qall-config.yml), only in the host keyring
+# (obfuscated placeholder).
+SECRET_CREDENTIAL_KEYS = frozenset(
+    {
+        "api_key",
+        "api-key",
+        "apikey",
+        "secret_key",
+        "secret-key",
+        "secret",
+        "access_key",
+        "access-key",
+        "access_key_id",
+        "access-key-id",
+        "aws_secret_access_key",
+        "aws-secret-access-key",
+        "client_secret",
+        "client-secret",
+        "token",
+        "password",
+        "passwd",
+        "private_key",
+        "private-key",
+        "key",
+        "account_key",
+        "account-key",
+        "connection_string",
+        "connection-string",
+        "sas_token",
+        "sas-token",
+    }
+)
+
+# Config scopes a dataloader may live in. ``local`` (the current project's
+# ``.qall.yml``) takes precedence over ``global`` (the machine-wide
+# ``qall-config.yml``) when both define the same name.
+DATALOADER_SCOPES = ("local", "global")
+
+
+def is_secret_key(key: str) -> bool:
+    """Tells whether a credential key must be kept out of the config file."""
+    return key.lower().strip() in SECRET_CREDENTIAL_KEYS
+
 
 # Keyring service used to store the plaintext of sensitive dataloader
 # credentials. The keyring user is the scoped name ``"{scope}:{name}"`` so a
@@ -34,7 +79,7 @@ logger = logging.getLogger(__name__)
 KEYRING_DATALOADER_SERVICE = "qall_dataloader"
 
 # Obfuscation placeholder written into the config file for any sensitive
-# credential key (see Dataloader.is_secret_key). The runtime resolves it back
+# credential key (see is_secret_key). The runtime resolves it back
 # from the keyring, so plaintext secrets never hit the config file.
 _KEYRING_PLACEHOLDER_PREFIX = f"keyring://{KEYRING_DATALOADER_SERVICE}/"
 
@@ -209,7 +254,7 @@ def obfuscate_creds(scope: str, name: str, creds: dict) -> dict:
     return {
         key: (
             f"{_KEYRING_PLACEHOLDER_PREFIX}{scope}:{name}/{key}"
-            if Dataloader.is_secret_key(key)
+            if is_secret_key(key)
             else value
         )
         for key, value in creds.items()
@@ -218,7 +263,7 @@ def obfuscate_creds(scope: str, name: str, creds: dict) -> dict:
 
 def store_secrets(scope: str, name: str, creds: dict) -> None:
     """Persists the plaintext of sensitive creds into the host keyring."""
-    secrets = {k: v for k, v in creds.items() if Dataloader.is_secret_key(k)}
+    secrets = {k: v for k, v in creds.items() if is_secret_key(k)}
     if secrets:
         set_token(KEYRING_DATALOADER_SERVICE, _keyring_user(scope, name), secrets)
         logger.info(

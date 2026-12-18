@@ -16,7 +16,8 @@
 import pytest
 
 from qall.core import dataloader as core_dl
-from qall.object import Dataloader, normalize_dst
+from qall.core.dataloader import normalize_dst
+from qall.object import Dataloader
 
 
 @pytest.mark.parametrize(

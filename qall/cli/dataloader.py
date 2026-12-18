@@ -21,8 +21,7 @@ from typing import Optional
 
 import qall.core as core
 
-from qall.exceptions import DataloaderError
-from qall.object import credential_fields_for_protocol, is_remote_src
+from qall.core.exceptions import DataloaderError
 
 from .utils import parse_extra_args
 
@@ -41,7 +40,7 @@ def _warn_missing_host_dependencies(src: str) -> None:
     and any unexpected error is swallowed so ``add``/``update`` stay fast and
     never fail because of it.
     """
-    if not is_remote_src(src):
+    if not core.is_remote_src(src):
         return
     try:
         report = core.check_dataloader_host_dependencies()
@@ -140,7 +139,7 @@ def dataloader_add(
     creds = parse_extra_args(ctx.args)
 
     if not no_prompt:
-        for field in credential_fields_for_protocol(_protocol_of(src)):
+        for field in core.credential_fields_for_protocol(_protocol_of(src)):
             cred_key = field["name"]
             if cred_key in creds and creds[cred_key]:
                 continue
@@ -210,7 +209,7 @@ def dataloader_update(
     creds = parse_extra_args(ctx.args)
 
     if not no_prompt:
-        for field in credential_fields_for_protocol(protocol):
+        for field in core.credential_fields_for_protocol(protocol):
             cred_key = field["name"]
             if cred_key in creds and creds[cred_key]:
                 continue
@@ -276,7 +275,7 @@ def dataloader_info(name: str = typer.Argument(..., help="Name of the dataloader
     if dl is None:
         typer.echo(f"No dataloader named {name!r} found.", err=True)
         raise typer.Exit(code=1)
-    typer.echo(json.dumps(dl.redacted().to_dict(), indent=2))
+    typer.echo(json.dumps(core.redact_dataloader(dl).to_dict(), indent=2))
 
 
 @dataloader_cli.command("validate")

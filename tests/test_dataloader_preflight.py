@@ -27,7 +27,7 @@ from unittest.mock import patch
 import pytest
 
 from qall.core.dataloader import ensure_dataloaders_reachable
-from qall.exceptions import DataloaderUnreachableError
+from qall.core.exceptions import DataloaderUnreachableError
 from qall.runtime.dataloader import check_reachable, describe_reachability
 
 

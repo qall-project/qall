@@ -13,13 +13,16 @@
 # limitations under the License.
 from __future__ import annotations
 
+import dataclasses
 import logging
+import re
 
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
+from urllib.parse import urlparse
 
-from qall.object import Dataloader, normalize_dst
-from qall.exceptions import DataloaderUnreachableError
+from qall.object import Dataloader
+from qall.core.exceptions import DataloaderUnreachableError
 from qall.config.dataloader import (
     ensure_config,
     load_config,
@@ -28,6 +31,7 @@ from qall.config.dataloader import (
     delete_secrets,
     obfuscate_creds,
     resolve_secrets,
+    is_secret_key,
 )
 from qall.runtime.dataloader import check_reachable, describe_reachability
 
@@ -35,6 +39,129 @@ if TYPE_CHECKING:
     from qall.daemon.dependencies import DependencyReport
 
 logger = logging.getLogger(__name__)
+
+### Dataloader value helpers ###
+
+_MASK = "****"
+
+# Reasonable functional identifier (mirrors POSIX file-name constraints).
+_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+
+
+def validate_dataloader_name(name: str) -> None:
+    """Rejects a dataloader name that is not a safe functional identifier."""
+    if not _NAME_RE.match(name):
+        raise ValueError(
+            f"Invalid dataloader name {name!r}: must match {_NAME_RE.pattern!r}."
+        )
+
+
+def redact_dataloader(dataloader: Dataloader) -> Dataloader:
+    """Returns a copy whose sensitive credentials are masked for display."""
+    return dataclasses.replace(
+        dataloader,
+        creds={
+            k: _MASK if is_secret_key(k) else v for k, v in dataloader.creds.items()
+        },
+    )
+
+
+# Interactive credential prompt table, keyed by the ``fsspec`` protocol (scheme)
+# of the dataloader ``src``. Each field mirrors the provider-login shape:
+# ``{"name", "prompt", "hide_input"}`` where ``name`` is the fsspec-native
+# credential key. Unknown schemes and local files need no credentials, so they
+# map to an empty table (automation must pass flags for those backends).
+_CREDENTIAL_FIELD_PROTOCOLS = {
+    "s3": [
+        {"name": "key", "prompt": "Access key", "hide_input": False},
+        {"name": "secret", "prompt": "Secret key", "hide_input": True},
+        {
+            "name": "endpoint_url",
+            "prompt": "Endpoint URL (optional)",
+            "hide_input": False,
+        },
+    ],
+    "s3a": [
+        {"name": "key", "prompt": "Access key", "hide_input": False},
+        {"name": "secret", "prompt": "Secret key", "hide_input": True},
+        {
+            "name": "endpoint_url",
+            "prompt": "Endpoint URL (optional)",
+            "hide_input": False,
+        },
+    ],
+    "s3n": [
+        {"name": "key", "prompt": "Access key", "hide_input": False},
+        {"name": "secret", "prompt": "Secret key", "hide_input": True},
+        {
+            "name": "endpoint_url",
+            "prompt": "Endpoint URL (optional)",
+            "hide_input": False,
+        },
+    ],
+}
+
+
+def credential_fields_for_protocol(protocol: str) -> list[dict]:
+    """
+    Returns the interactive credential prompt fields for an object-storage
+    protocol (URL scheme), mirroring the provider-login shape
+    ``[{name, prompt, hide_input}, ...]``.
+
+    Only protocols with a known prompt table are listed; ``file://`` and any
+    unknown scheme return ``[]`` (no prompts, credentials via flags only).
+    """
+    return list(_CREDENTIAL_FIELD_PROTOCOLS.get((protocol or "").lower(), []))
+
+
+### Mount-point normalisation (mirrored by the daemon) ###
+
+
+def normalize_dst(dst: str) -> str:
+    """
+    Normalises a dataloader mount point into a safe *relative* path.
+
+    ``"./my_data/"``, ``"my_data"`` and ``"/my_data/"`` are equivalent, and the
+    daemon mounts the result at ``/<normalised>`` inside the task container
+    (``dst="my_bucket"`` -> ``/my_bucket``). Empty targets, absolute-only
+    targets (``"/"``) and ``..`` traversal are rejected.
+
+    This is the single source of truth on the SDK side; the daemon implements
+    the exact same rule in ``normalizeDst`` (Go) because it builds the mount
+    target itself. Keep both in sync.
+    """
+    if dst is None or not str(dst).strip():
+        raise ValueError("dataloader dst must not be empty.")
+    norm = str(dst).replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    norm = norm.strip("/")
+    if not norm:
+        raise ValueError(
+            f"dataloader dst {dst!r} must point to a sub-directory, not the root."
+        )
+    parts = norm.split("/")
+    if ".." in parts:
+        raise ValueError(
+            f"dataloader dst {dst!r} must not contain '..' path traversal."
+        )
+    norm = "/".join(p for p in parts if p not in ("", "."))
+    if not norm:
+        raise ValueError(f"dataloader dst {dst!r} normalized to an empty mount point.")
+    return norm
+
+
+def is_remote_src(src: str) -> bool:
+    """
+    Returns True when ``src`` targets a *remote* object storage (``s3://``,
+    ``gs://``, ``az://``, ...), i.e. when binding it needs a kernel mount
+    (rclone/FUSE) rather than a plain host bind mount.
+
+    ``file://`` and bare local paths are not remote: the daemon bind-mounts them
+    read-only without any host dependency.
+    """
+    scheme = (urlparse(src or "").scheme or "").lower()
+    return bool(scheme) and scheme != "file"
 
 
 def init_dataloader_config() -> Path:
@@ -51,7 +178,7 @@ def add_dataloader(
     scope: str = "global",
 ) -> Dataloader:
     """Creates, validates and persists a new dataloader."""
-    Dataloader.validate_name(name)
+    validate_dataloader_name(name)
     creds = creds or {}
 
     if not src:
